@@ -6,7 +6,7 @@
    first whenever you are online, so edits normally appear on the next open.
    Bumping it just guarantees a clean slate.                               */
 
-var CACHE = 'flipstack-v2';
+var CACHE = 'flipstack-v3';
 
 var ASSETS = [
   './',

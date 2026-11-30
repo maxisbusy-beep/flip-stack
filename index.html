@@ -403,7 +403,7 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
           <circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/>
         </svg>
       </button>
-      <label class="chip tog" title="The solver checks each deal can be won before you play it">
+      <label class="chip tog" title="On: every deal is built so it can be won. Off: a plain random shuffle, which may be impossible.">
         <input type="checkbox" id="winOnly" checked><i></i><span>Winnable</span>
       </label>
     </div>
@@ -435,8 +435,9 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
           Any card or movable run can go into an empty column.</li>
         <li><div class="rh">Deal from the stock</div>
           Tap the pile at the bottom right to deal one card onto every column.</li>
-        <li><div class="rh">Bigger games, bigger tables</div>
-          More suits need more room to sort, so 3 suits play on 7 columns, 4 on 10 and 5 on 13. Turn your phone sideways for those.</li>
+        <li><div class="rh">Every deal can be won</div>
+          With <b>Winnable</b> on, each deal is built so it can be won &mdash; the computer plays it all the way
+          through before you see it. Switch it off for a plain shuffle, which may be impossible.</li>
       </ul>
       <p class="ctl">Tap a card, then tap where it goes &mdash; or drag it.</p>
     </details>
@@ -452,9 +453,9 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
 
 <div class="overlay" id="busy">
   <div class="panel" style="text-align:center;max-width:300px">
-    <h1 style="font-size:17px">Finding a winnable deal</h1>
+    <h1 style="font-size:17px">Building a winnable deal</h1>
     <p class="sub" id="busyTxt" style="margin-bottom:14px">Checking deal #1 <span id="spin"></span></p>
-    <button class="ghostbtn" id="bCancel" style="margin-top:0">Play it unchecked</button>
+    <button class="ghostbtn" id="bCancel" style="margin-top:0">Deal a plain shuffle instead</button>
   </div>
 </div>
 
@@ -491,12 +492,11 @@ var CONFIG = {
   faceUpPerColumn:1,     // how many of those are face up (from the top)
   maxDealNumber:  10000, // seeded deals available per mode
 
-  /* Per-mode layout. More suits need more working space, otherwise the deal
-     cannot be won at all. Delete an entry to fall back to the defaults above.
-     Set columnsByMode to {} to force a flat 5 columns in every mode.      */
-  columnsByMode:        {1:5, 2:5, 3:7, 4:10, 5:13},
-  dealPerColumnByMode:  {1:5, 2:5, 3:5, 4:5,  5:5},
-  faceUpPerColumnByMode:{1:1, 2:1, 3:1, 4:1,  5:1},
+  /* Per-mode layout, if you ever want a mode to differ from the defaults
+     above. Every mode currently plays on the same 5 x 5 table.            */
+  columnsByMode:        {1:5, 2:5, 3:5, 4:5, 5:5},
+  dealPerColumnByMode:  {1:5, 2:5, 3:5, 4:5, 5:5},
+  faceUpPerColumnByMode:{1:1, 2:1, 3:1, 4:1, 5:1},
 
   wrapAceKing:      true,  // can an Ace sit on a King (and vice versa)?
   sameSuitRunsOnly: true,  // must a multi-card move be all one suit?
@@ -505,14 +505,18 @@ var CONFIG = {
   autoClear:        true,  // clear a 13-card same-suit run automatically
   setSize:          13,    // cards in a complete run
 
-  /* The solver plays the deal out thousands of times with a guided random
-     policy; if any play-out wins, the deal is provably winnable and we keep
-     the winning line. Budgets are per deal. */
-  solver: {
-    timeBudgetMs:  4000,  // wall-clock limit per deal
-    rolloutBudget: 40000, // play-outs attempted per deal
-    maxMoves:      1200,  // longest line a single play-out may take
-    maxDealScan:   25     // deal numbers to try before giving up on "winnable only"
+  /* Winnable deals ("Winnable" switch on). The dealer builds each deal while
+     a computer player plays it through, so every deal comes with a proven
+     win. kindness = how often a turned-over card is a helpful one rather
+     than a random one (0 = plain shuffle). Lower = harder, more random
+     deals, but slower to build. If a deal resists, kindness rises by
+     kindnessStep after every escalateEvery failed attempts.             */
+  dealer: {
+    kindness:     {1:0, 2:0.3, 3:0.5, 4:0.65, 5:0.85},
+    kindnessStep: 0.1,
+    escalateEvery:40,
+    maxAttempts:  600,
+    maxMoves:     1500
   },
 
   look: {
@@ -837,6 +841,161 @@ function keyOf(st){
   return parts.join('|') + '/' + st.stock.length;
 }
 
+/* ----------------------------------------------------------------
+   Winnable deals.
+   Hidden cards and stock cards only get their identity at the moment
+   they're turned over, while a computer player plays the deal through.
+   If it wins, the cards it uncovered ARE the deal, and its line of play
+   proves the deal can be won. "Kindness" is how often the dealer turns
+   up a helpful card instead of a random one (0 = a plain shuffle).
+   Everything runs off the deal number's seed, so deal #N is always the
+   same deal on every device.
+   ---------------------------------------------------------------- */
+var UNK = 127;   // a card whose identity hasn't been decided yet
+
+function topRun(col){
+  var s = runStart(col);
+  if (s < 0) return {len:0, dir:0, head:null};
+  var dir = 0;
+  if (col.length - s > 1) dir = step(rankOf(col[s]), rankOf(col[s+1]));
+  return {len:col.length - s, dir:dir, head:col[s]};
+}
+/* how handy card v would be if it appeared now (dealt onto, or revealed in, destCol) */
+function usefulness(v, st, destCol){
+  var sc = 0, r = rankOf(v), su = suitOf(v);
+  for (var c=0;c<st.cols.length;c++){
+    var col = st.cols[c];
+    if (!col.length) continue;
+    var t = col[col.length-1];
+    if (!isUp(t) || (t & 127) === UNK) continue;
+    var tr = topRun(col);
+    if (c === destCol){
+      var d = step(rankOf(t), r);
+      if (d !== 0 && suitOf(t) === su && (tr.dir === 0 || tr.dir === d)) sc += 8 + tr.len;
+      else if (d !== 0) sc += 1;
+    } else {
+      if (tr.head !== null && adjacent(r, rankOf(tr.head))){
+        var d2 = step(r, rankOf(tr.head));
+        sc += (suitOf(tr.head) === su && (tr.dir === 0 || tr.dir === d2)) ? 5 + tr.len : 1;
+      }
+      if (adjacent(r, rankOf(t)) && suitOf(t) === su) sc += 2;
+    }
+  }
+  return sc;
+}
+/* the builder's player: tidy, and only mixes suits when that buys something */
+function buildScore(st, m){
+  var src = st.cols[m.src], dst = st.cols[m.dst], head = src[m.idx], sc = 0;
+  if (dst.length){
+    var t = dst[dst.length-1], tr = topRun(dst), d = step(rankOf(t), rankOf(head));
+    var runDir = (m.len > 1) ? step(rankOf(head), rankOf(src[m.idx+1])) : 0;
+    if (suitOf(t) === suitOf(head) && (tr.dir === 0 || tr.dir === d) && (runDir === 0 || runDir === d))
+      sc += 1000 + 10 * (tr.len + m.len);
+    else if (!m.flips && !m.empties) sc -= 300;
+  }
+  if (m.flips)   sc += 900;
+  if (m.empties) sc += 450;
+  if (m.toEmpty){ sc -= 500; if (m.flips) sc += 600; if (m.empties) sc -= 400; }
+  return sc + m.len * 5;
+}
+function pickCard(pool, rand, kind, st, destCol){
+  var i;
+  if (kind > 0 && rand() < kind){
+    var w = [], tot = 0;
+    for (i=0;i<pool.length;i++){ var u = usefulness(pool[i], st, destCol), x = u*u*u*u; w.push(x); tot += x; }
+    if (tot > 0){
+      var t = rand() * tot;
+      for (i=0;i<pool.length;i++){ t -= w[i]; if (t <= 0) return pool.splice(i,1)[0]; }
+    }
+  }
+  return pool.splice(Math.floor(rand() * pool.length), 1)[0];
+}
+function tryBuild(mode, rand, kind){
+  var D = CONFIG.dealer;
+  var nCols = columnsFor(mode), per = dealPerColumnFor(mode), nUp = faceUpPerColumnFor(mode);
+  var pool = buildDeck(mode), c, i;
+  if (nCols * per > pool.length) per = Math.floor(pool.length / nCols);
+  var st = {mode:mode, deal:0, cols:[], stock:[], cleared:0, found:[], sets:setsInMode(mode), moves:0};
+  var fin = {cols:[], stock:[]};
+  for (c=0;c<nCols;c++){
+    var a = [], b = [];
+    for (i=0;i<per;i++){ a.push(UNK); b.push(null); }
+    st.cols.push(a); fin.cols.push(b);
+  }
+  var sLen = pool.length - nCols * per;
+  for (i=0;i<sLen;i++){ st.stock.push(UNK); fin.stock.push(null); }
+  for (c=0;c<nCols;c++) for (var u=0;u<nUp && u<per;u++){
+    var idx = per-1-u, v0 = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+    st.cols[c][idx] = v0 | UP; fin.cols[c][idx] = v0 | UP;
+  }
+  function reveal(){
+    for (var c2=0;c2<st.cols.length;c2++){
+      var col = st.cols[c2];
+      for (var j=0;j<col.length;j++)
+        if ((col[j] & 127) === UNK && isUp(col[j])){
+          var v = pickCard(pool, rand, kind, st, c2);
+          col[j] = v | UP; fin.cols[c2][j] = v;
+        }
+    }
+  }
+  var path = [], seen = new Set([keyOf(st)]);
+  for (var s=0; s<D.maxMoves; s++){
+    if (isWon(st)){
+      for (c=0;c<fin.cols.length;c++) for (i=0;i<fin.cols[c].length;i++) if (fin.cols[c][i] === null) return null;
+      for (i=0;i<fin.stock.length;i++) if (fin.stock[i] === null) return null;
+      return {cols:fin.cols, stock:fin.stock, solution:path};
+    }
+    var mv = legalMoves(st, true);
+    if (!mv.length) return null;
+    var nd = [];
+    for (i=0;i<mv.length;i++) if (!mv[i].deal){ mv[i]._s = buildScore(st, mv[i]) + rand() * 250; nd.push(mv[i]); }
+    nd.sort(function(x, y){ return y._s - x._s; });
+    var moved = false;
+    for (i=0;i<nd.length;i++){
+      var m = nd[i];
+      if (m._s < 0 && canDeal(st)) break;              // nothing worthwhile: deal instead
+      var rec = doMove(st, m.src, m.idx, m.dst), k = keyOf(st);
+      if (seen.has(k)){ undoOp(st, rec); continue; }    // never go round in circles
+      seen.add(k); path.push({src:m.src, idx:m.idx, dst:m.dst}); reveal(); moved = true; break;
+    }
+    if (moved) continue;
+    if (!canDeal(st)) return null;
+    var L = st.stock.length, n = 0;                      // decide the cards about to be dealt
+    for (c=0;c<st.cols.length && n<L;c++){
+      if (!CONFIG.dealToEmptyColumns && !st.cols[c].length) continue;
+      var at = L-1-n, vd = pickCard(pool, rand, kind, st, c);
+      st.stock[at] = vd; fin.stock[at] = vd; n++;
+    }
+    doDeal(st); path.push({deal:true}); seen.add(keyOf(st));
+  }
+  return null;
+}
+function gameFromDeal(mode, deal, built){
+  var st = {mode:mode, deal:deal, cleared:0, found:[], sets:setsInMode(mode), moves:0,
+            cols:built.cols.map(function(c){ return c.slice(); }), stock:built.stock.slice()};
+  autoClear(st);
+  return st;
+}
+function replaySolution(mode, built){
+  var st = gameFromDeal(mode, 0, built), sol = built.solution;
+  for (var i=0;i<sol.length;i++){
+    var m = sol[i];
+    if (m.deal){ if (!canDeal(st)) return false; doDeal(st); }
+    else { if (!canMove(st, m.src, m.idx, m.dst)) return false; doMove(st, m.src, m.idx, m.dst); }
+  }
+  return isWon(st);
+}
+function buildWinnableDeal(mode, deal){
+  var D = CONFIG.dealer, rand = rng(seedFor(mode, deal) ^ 0x9E3779B9);
+  var base = (D.kindness && D.kindness[mode] != null) ? D.kindness[mode] : 0.5;
+  for (var a=0;a<D.maxAttempts;a++){
+    var kind = Math.min(1, base + D.kindnessStep * Math.floor(a / D.escalateEvery));
+    var got = tryBuild(mode, rand, kind);
+    if (got && replaySolution(mode, got)){ got.attempts = a + 1; got.kindness = kind; return got; }
+  }
+  return null;
+}
+
 return {
   CONFIG:CONFIG, RANKS:RANKS, UP:UP,
   enc:enc, suitOf:suitOf, rankOf:rankOf, isUp:isUp,
@@ -845,139 +1004,22 @@ return {
   step:step, adjacent:adjacent, isValidRun:isValidRun, runStart:runStart,
   canPlace:canPlace, canMove:canMove, clearableAt:clearableAt, isCompleteSet:isCompleteSet, autoClear:autoClear,
   doMove:doMove, doDeal:doDeal, undoOp:undoOp, canDeal:canDeal,
-  legalMoves:legalMoves, isWon:isWon, snapshot:snapshot, restore:restore, keyOf:keyOf
+  legalMoves:legalMoves, isWon:isWon, snapshot:snapshot, restore:restore, keyOf:keyOf,
+  buildWinnableDeal:buildWinnableDeal, gameFromDeal:gameFromDeal, replaySolution:replaySolution
 };
 })();
 if (typeof module !== 'undefined') module.exports = FSS;
 </script>
 
-<!-- ==================================================================
-     SOLVER  —  runs inside a Web Worker so the page never freezes.
-     Not executed on the page itself (type is not JavaScript); its text
-     is combined with the engine text above to build the worker.
-     ================================================================== -->
-<script id="solver" type="javascript/worker">
-var SOLVER = (function(){
-"use strict";
-var C = FSS.CONFIG;
-
-/* How attractive is this move?  Used to steer the randomised play-outs.
-   The big idea: a move that joins two cards of the SAME suit builds toward a
-   complete run, which is the only way to score. */
-function score(st, m){
-  if (m.deal) return -1e5;
-  var src = st.cols[m.src], dst = st.cols[m.dst];
-  var head = src[m.idx], hSuit = FSS.suitOf(head), s = 0;
-
-  if (dst.length){
-    var top = dst[dst.length-1];
-    if (FSS.suitOf(top) === hSuit){
-      s += 600;
-      /* measure the same-suit chain already sitting on the destination */
-      var i = dst.length-1, dir = 0, n = 1;
-      while (i > 0 && FSS.isUp(dst[i-1]) && FSS.suitOf(dst[i-1]) === hSuit){
-        var d = FSS.step(FSS.rankOf(dst[i-1]), FSS.rankOf(dst[i]));
-        if (d === 0) break;
-        if (dir === 0) dir = d; else if (d !== dir) break;
-        i--; n++;
-      }
-      s += n * 60;
-      var jd = FSS.step(FSS.rankOf(top), FSS.rankOf(head));
-      if (dir !== 0 && jd !== dir) s -= 400;   // joins against the chain's direction
-    } else {
-      s -= 40;
-    }
-    if (dst.length + m.len >= C.setSize) s += 200;
-  }
-  if (m.flips)   s += 900;                      // uncovers a face-down card
-  if (m.empties) s += 450;                      // frees a whole column
-  if (m.toEmpty){ s -= 500; if (m.flips) s += 600; if (m.empties) s -= 400; }
-  s += m.len * 25;
-  return s;
-}
-
-/* One randomised greedy play-out. rnd = 0 means play the pure greedy line. */
-function playout(st, rnd, maxMoves, path){
-  var last = null;
-  for (var step=0; step<maxMoves; step++){
-    if (FSS.isWon(st)) return true;
-    var mv = FSS.legalMoves(st, true), i;
-    if (!mv.length) return false;
-    var nd = [];
-    for (i=0;i<mv.length;i++) if (!mv[i].deal) nd.push(mv[i]);
-    var pick = null;
-    if (nd.length){
-      for (i=0;i<nd.length;i++) nd[i]._s = score(st, nd[i]) + (rnd ? Math.random()*rnd : 0);
-      nd.sort(function(a,b){ return b._s - a._s; });
-      var cand = [];
-      for (i=0;i<nd.length;i++)                 // don't simply undo the last move
-        if (!(last && nd[i].src === last.dst && nd[i].dst === last.src)) cand.push(nd[i]);
-      if (!cand.length) cand = nd;
-      pick = cand[0];
-      if (pick._s < 0 && FSS.canDeal(st)) pick = null;   // nothing useful: deal instead
-    }
-    if (!pick){
-      if (!FSS.canDeal(st)) return false;
-      FSS.doDeal(st); path.push({deal:true}); last = null; continue;
-    }
-    FSS.doMove(st, pick.src, pick.idx, pick.dst);
-    path.push({src:pick.src, idx:pick.idx, dst:pick.dst});
-    last = pick;
-  }
-  return FSS.isWon(st);
-}
-
-/* Randomised restarts: many play-outs from the same deal, increasing noise.
-   Returns a real, replayable solution when one is found. */
-function solve(state, opts){
-  opts = opts || {};
-  var timeBudget = opts.timeBudgetMs   || C.solver.timeBudgetMs;
-  var maxRolls   = opts.rolloutBudget  || C.solver.rolloutBudget;
-  var maxMoves   = opts.maxMoves       || C.solver.maxMoves;
-  var start = FSS.snapshot(state);
-  var t0 = Date.now(), best = 0, n = 0;
-
-  for (n=0; n<maxRolls; n++){
-    FSS.restore(state, start);
-    var path = [];
-    var noise = (n === 0) ? 0 : (n % 7 === 0 ? 2200 : 900);
-    var win = playout(state, noise, maxMoves, path);
-    if (state.cleared > best) best = state.cleared;
-    if (win){
-      return { win:true, moves:path.length, solution:path, bestCleared:state.sets,
-               rollouts:n+1, ms:Date.now()-t0, stopped:false };
-    }
-    if ((n & 31) === 0 && Date.now() - t0 > timeBudget) break;
-  }
-  FSS.restore(state, start);
-  return { win:false, moves:0, solution:null, bestCleared:best,
-           rollouts:n, ms:Date.now()-t0, stopped:true };
-}
-return { solve:solve, score:score };
-})();
-</script>
-
+<!-- Worker side: builds winnable deals off the main thread. Its source is
+     this block plus the engine above, combined into a Web Worker at runtime. -->
 <script id="workerglue" type="javascript/worker">
 self.onmessage = function(e){
   var d = e.data || {};
-  var opts = d.opts || {};
-  if (d.cmd === 'verify'){
-    var st = FSS.newGame(d.mode, d.deal);
-    var r = SOLVER.solve(st, opts);
-    self.postMessage({type:'verified', deal:d.deal, ok:r.win, info:r});
-    return;
-  }
-  // cmd === 'find' : walk forward from a deal number until one is solvable
-  var scan = d.maxScan || FSS.CONFIG.solver.maxDealScan;
-  var max = FSS.CONFIG.maxDealNumber;
-  for (var i=0;i<scan;i++){
-    var deal = ((d.deal - 1 + i) % max) + 1;
-    self.postMessage({type:'trying', deal:deal, n:i+1, of:scan});
-    var s = FSS.newGame(d.mode, deal);
-    var res = SOLVER.solve(s, opts);
-    if (res.win){ self.postMessage({type:'found', deal:deal, info:res}); return; }
-  }
-  self.postMessage({type:'giveup'});
+  if (d.cmd !== 'build') return;
+  var built = null;
+  try { built = FSS.buildWinnableDeal(d.mode, d.deal); } catch(err){ built = null; }
+  self.postMessage({type:'built', mode:d.mode, deal:d.deal, built:built});
 };
 </script>
 
@@ -1124,7 +1166,8 @@ function render(){
   $('cards').innerHTML = h;
 
   $('tMoves').textContent = st.moves;
-  $('tDeal').textContent  = '#' + st.deal;
+  $('tDeal').textContent  = '#' + st.deal + (st.winnable ? ' \u2713' : '');
+  $('tDeal').title = st.winnable ? 'Built to be winnable' : 'Plain shuffle \u2014 may not be winnable';
   $('tMode').textContent  = st.mode + (st.mode === 1 ? ' suit' : ' suits');
   var sp = $('stock');
   sp.classList.toggle('empty', !FSS.canDeal(st));
@@ -1153,19 +1196,21 @@ function toast(msg){
 }
 
 /* ---------------- game control ---------------- */
-function startGame(m, d){
+var currentBuilt = null;
+/* built = a winnable deal from the dealer, or null for a plain shuffle */
+function startGame(m, d, built){
   mode = m; dealNo = d;
-  st = FSS.newGame(m, d);
+  st = built ? FSS.gameFromDeal(m, d, built) : FSS.newGame(m, d);
+  st.winnable = !!built; currentBuilt = built || null;
   hist = []; sel = null; hint = null; won = false;
   timer = {start:Date.now(), elapsed:0, running:false};
   recFor(m).played++; saveRecs(recs);
   $('menu').classList.remove('on');
   $('win').classList.remove('on');
   $('winwrap').innerHTML = '';
-  $('bResume').style.display = '';
   render(); tick();
-  maybeRotateTip();
 }
+function restartGame(){ if (st) startGame(st.mode, st.deal, st.winnable ? currentBuilt : null); }
 function pushHist(){ hist.push(FSS.snapshot(st)); if (hist.length > 4000) hist.shift(); }
 function afterOp(){
   sel = null; hint = null;
@@ -1251,16 +1296,6 @@ function confetti(){
   }
   wrap.innerHTML = h;
   setTimeout(function(){ wrap.innerHTML = ''; }, 4200);
-}
-
-var rotateTipShown = false;
-function maybeRotateTip(){
-  if (rotateTipShown || !st) return;
-  var portrait = window.innerHeight > window.innerWidth;
-  if (portrait && st.cols.length >= 8 && window.innerWidth < 700){
-    rotateTipShown = true;
-    setTimeout(function(){ toast('Tip: turn your phone sideways for bigger cards'); }, 900);
-  }
 }
 
 /* ---------------- input: tap + drag ---------------- */
@@ -1414,7 +1449,7 @@ document.addEventListener('keydown', function(e){
   var k = e.key.toLowerCase();
   if (k === 'u' || (k === 'z' && (e.metaKey || e.ctrlKey))) { undo(); e.preventDefault(); }
   else if (k === 'h') showHint();
-  else if (k === 'r') { if (st) startGame(mode, st.deal); }
+  else if (k === 'r') restartGame();
   else if (k === 'n') { if (st) requestDeal(mode, (st.deal % C.maxDealNumber) + 1); }
   else if (k === ' ') { doStock(); e.preventDefault(); }
   else if (k === 'escape') { if ($('menu').classList.contains('on')) closeMenu(); else openMenu(); }
@@ -1473,7 +1508,7 @@ function currentDealInput(){
 function updatePlaySub(){
   var d = currentDealInput();
   $('playSub').textContent = (d ? 'Deal #' + d : 'Pick a deal from 1 to ' + C.maxDealNumber) +
-    (winOnly ? ' · checked winnable' : '');
+    (winOnly ? ' · can be won' : ' · plain shuffle');
 }
 function buildStats(){
   var r = recs[mode] || {}, wins = r.wins || 0, played = r.played || 0;
@@ -1513,7 +1548,7 @@ function openFan(){
   requestAnimationFrame(function(){ requestAnimationFrame(function(){ f.classList.remove('stacked'); }); });
 }
 $('bResume').addEventListener('click', closeMenu);
-$('bRestart').addEventListener('click', function(){ if (st) startGame(st.mode, st.deal); });
+$('bRestart').addEventListener('click', restartGame);
 $('bRandom').addEventListener('click', function(){
   $('dealNo').value = 1 + Math.floor(Math.random() * C.maxDealNumber);
   var b = $('bRandom'); b.classList.remove('roll'); void b.offsetWidth; b.classList.add('roll');
@@ -1533,91 +1568,60 @@ $('bPlay').addEventListener('click', function(){
 });
 $('bTestClose').addEventListener('click', function(){ $('tests').classList.remove('on'); });
 
-/* ---------------- solver (Web Worker, with a main-thread fallback) ---------------- */
-var worker = null, workerDead = false, fallbackSolve = null;
-function solverSource(){
-  return $('engine').textContent + '\n' + $('solver').textContent + '\n' + $('workerglue').textContent;
-}
+/* ---------------- winnable deals (built in a Web Worker) ---------------- */
+var worker = null, workerDead = false, finding = null, builtCache = {};
 function getWorker(){
   if (worker || workerDead) return worker;
   try {
-    var blob = new Blob([solverSource()], {type:'text/javascript'});
-    worker = new Worker(URL.createObjectURL(blob));
+    var src = $('engine').textContent + '\n' + $('workerglue').textContent;
+    worker = new Worker(URL.createObjectURL(new Blob([src], {type:'text/javascript'})));
   } catch(e){ workerDead = true; worker = null; }
   return worker;
 }
-function getFallback(){
-  if (fallbackSolve) return fallbackSolve;
-  try {
-    fallbackSolve = new Function($('engine').textContent + '\n' + $('solver').textContent +
-                                 '\nreturn function(mode,deal,opts){ return SOLVER.solve(FSS.newGame(mode,deal),opts); };')();
-  } catch(e){ fallbackSolve = null; }
-  return fallbackSolve;
+function buildHere(m, d){
+  try { return FSS.buildWinnableDeal(m, d); } catch(e){ return null; }
 }
-
-var finding = null;
 function requestDeal(m, d){
   mode = m; savePref();
-  if (!winOnly){ startGame(m, d); return; }
-  var w = getWorker();
-  $('busyTxt').innerHTML = 'Checking deal #' + d + ' <span id="spin"></span>';
-  $('busy').classList.add('on');
-  $('menu').classList.remove('on');
+  if (!winOnly){ startGame(m, d, null); return; }
+  var key = m + ':' + d;
+  if (builtCache[key]){ startGame(m, d, builtCache[key]); return; }
 
-  if (w){
-    finding = {mode:m, cancelled:false};
-    w.onmessage = function(ev){
-      if (finding && finding.cancelled) return;
-      var msg = ev.data;
-      if (msg.type === 'trying'){
-        $('busyTxt').innerHTML = 'Checking deal #' + msg.deal + ' (' + msg.n + ' of ' + msg.of +
-                                 ') <span id="spin"></span>';
-      } else if (msg.type === 'found'){
-        $('busy').classList.remove('on');
-        startGame(m, msg.deal);
-        if (msg.deal !== d) toast('Deal #' + d + ' looked unwinnable — playing #' + msg.deal);
-        else toast('Deal #' + msg.deal + ' — checked, this one can be won');
-      } else if (msg.type === 'giveup'){
-        $('busy').classList.remove('on');
-        startGame(m, d);
-        toast('No winnable deal found nearby — playing #' + d + ' unchecked');
-      }
-    };
-    w.onerror = function(){ workerDead = true; worker = null; $('busy').classList.remove('on'); startGame(m, d); };
-    w.postMessage({cmd:'find', mode:m, deal:d, maxScan:C.solver.maxDealScan, opts:C.solver});
-    return;
+  if (finding) finding.cancelled = true;
+  var job = {cancelled:false, mode:m, deal:d};
+  finding = job;
+  // only show "dealing" if it takes long enough to notice
+  var showBusy = setTimeout(function(){
+    if (job.cancelled) return;
+    $('busyTxt').innerHTML = 'Building deal #' + d + ' <span id="spin"></span>';
+    $('busy').classList.add('on');
+  }, 300);
+  function finish(built){
+    clearTimeout(showBusy);
+    if (job.cancelled) return;
+    finding = null;
+    $('busy').classList.remove('on');
+    if (built){ builtCache[key] = built; startGame(m, d, built); }
+    else { startGame(m, d, null); toast('Couldn\u2019t build that one \u2014 dealt it as a plain shuffle'); }
   }
-
-  // no Worker available: scan on the main thread, one deal per animation frame
-  var fb = getFallback();
-  if (!fb){ $('busy').classList.remove('on'); startGame(m, d); return; }
-  var i = 0;
-  finding = {mode:m, cancelled:false};
-  (function step(){
-    if (!finding || finding.cancelled) return;
-    if (i >= C.solver.maxDealScan){
-      $('busy').classList.remove('on'); startGame(m, d);
-      toast('No winnable deal found nearby — playing #' + d + ' unchecked'); return;
-    }
-    var deal = ((d - 1 + i) % C.maxDealNumber) + 1;
-    $('busyTxt').innerHTML = 'Checking deal #' + deal + ' (' + (i+1) + ' of ' + C.solver.maxDealScan +
-                             ') <span id="spin"></span>';
-    setTimeout(function(){
-      if (!finding || finding.cancelled) return;
-      var r = fb(m, deal, C.solver);
-      if (r.win){
-        $('busy').classList.remove('on'); startGame(m, deal);
-        if (deal !== d) toast('Deal #' + d + ' looked unwinnable — playing #' + deal);
-      } else { i++; step(); }
-    }, 40);
-  })();
+  var w = getWorker();
+  if (w){
+    w.onmessage = function(ev){
+      var msg = ev.data;
+      if (msg && msg.type === 'built' && msg.mode === m && msg.deal === d) finish(msg.built);
+    };
+    w.onerror = function(){ workerDead = true; worker = null; finish(buildHere(m, d)); };
+    w.postMessage({cmd:'build', mode:m, deal:d});
+  } else {
+    setTimeout(function(){ finish(buildHere(m, d)); }, 30);   // let the screen paint first
+  }
 }
 $('bCancel').addEventListener('click', function(){
-  if (finding) finding.cancelled = true;
+  if (!finding) { $('busy').classList.remove('on'); return; }
+  var job = finding; job.cancelled = true; finding = null;
   if (worker){ worker.terminate(); worker = null; }
   $('busy').classList.remove('on');
-  var d = parseInt($('dealNo').value, 10) || 1;
-  startGame(mode, d);
+  startGame(job.mode, job.deal, null);
 });
 
 /* ---------------- self-tests ---------------- */
@@ -1730,6 +1734,28 @@ function runTests(){
   ok('each mode starts with its configured face-up count', [1,2,3,4,5].every(function(m){
        return E.newGame(m,9).cols.every(function(c){ return c.filter(E.isUp).length === E.faceUpPerColumnFor(m); }); }));
   ok('a fresh game is not won',           !E.isWon(E.newGame(4, 5)));
+
+  // winnable deals: built, proven by replay, repeatable, and a proper deck
+  var b1 = E.buildWinnableDeal(4, 77), b2 = E.buildWinnableDeal(4, 77);
+  ok('4-suit deal #77 builds',                 !!b1);
+  ok('its winning line replays to a real win', !!b1 && E.replaySolution(4, b1));
+  ok('same deal number = same built deal',     !!b1 && !!b2 &&
+     JSON.stringify(b1.cols) === JSON.stringify(b2.cols) && JSON.stringify(b1.stock) === JSON.stringify(b2.stock));
+  var allBuilt = true, shapeOk = true, deckOk = true;
+  for (var bm=1; bm<=5; bm++){
+    var bd = E.buildWinnableDeal(bm, 5);
+    if (!bd || !E.replaySolution(bm, bd)){ allBuilt = false; continue; }
+    var g2 = E.gameFromDeal(bm, 5, bd);
+    if (g2.cols.length !== 5 || !g2.cols.every(function(c){
+          return c.length === 5 && c.filter(E.isUp).length === 1 && E.isUp(c[4]); })) shapeOk = false;
+    var have = [].concat.apply([], g2.cols).concat(g2.stock).map(function(v){ return v & 127; })
+                 .sort(function(x,y){ return x-y; }).join();
+    var want = E.buildDeck(bm).map(function(v){ return v & 127; }).sort(function(x,y){ return x-y; }).join();
+    if (have !== want) deckOk = false;
+  }
+  ok('every mode builds a proven-winnable deal', allBuilt);
+  ok('built deals are 5 x 5 with the top card up', shapeOk);
+  ok('built deals use exactly the right cards',  deckOk);
 
   var text = out.join('\n') + '\n\n' + pass + ' passed, ' + fail + ' failed.';
   $('testOut').textContent = text;
