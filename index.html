@@ -1,0 +1,1534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="A Spider-style solitaire where cards build up or down by one, and matching suits travel together.">
+<title>Flip Stack Solitaire</title>
+
+<!-- installable app: home-screen icon, own window, works with no connection -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Flip Stack">
+<style>
+:root{
+  --bg1:#0a0f1e; --bg2:#121a33; --felt1:#0e1b2e; --felt2:#13293f;
+  --ink:#e8edf7; --dim:#8c9ab8; --line:rgba(255,255,255,.12);
+  --gold:#f0c46a; --accent:#5ad1c2; --warn:#ff7a7a;
+  --cardbg:#fbfaf6; --cardedge:#d9d6cc;
+  --radius:7px;
+  --gap:6px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
+body{
+  background:radial-gradient(120% 90% at 50% 0%,var(--bg2),var(--bg1));
+  color:var(--ink);
+  font:14px/1.3 ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  user-select:none;-webkit-user-select:none;
+}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+
+/* ---------- top bar ---------- */
+#top{flex:0 0 auto;padding:6px 8px 2px;display:flex;flex-direction:column;gap:5px}
+#statrow{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+.stat{display:flex;flex-direction:column;line-height:1.05}
+.stat b{font-size:15px;font-weight:700}
+.stat span{font-size:9px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
+#statrow .spacer{flex:1}
+.iconbtn{
+  appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.06);
+  color:var(--ink);border-radius:10px;padding:7px 10px;font-size:12px;font-weight:600;
+  display:inline-flex;align-items:center;gap:5px;cursor:pointer
+}
+.iconbtn:active{transform:translateY(1px)}
+.iconbtn[disabled]{opacity:.35;cursor:default}
+#founds{display:flex;gap:4px;align-items:center}
+.found{
+  border:1px dashed var(--line);border-radius:5px;display:grid;place-items:center;
+  font-size:13px;color:var(--dim);background:rgba(255,255,255,.03)
+}
+.found.filled{border-style:solid;background:rgba(255,255,255,.1);color:#fff;
+  box-shadow:0 0 0 1px rgba(240,196,106,.5),0 0 12px rgba(240,196,106,.25)}
+
+/* ---------- board ---------- */
+#board{flex:1 1 auto;position:relative;margin:4px 6px 0;touch-action:none}
+.hit{position:absolute;top:0;height:100%}
+.slot{position:absolute;top:0;left:0;border:1.5px solid rgba(255,255,255,.1);
+  border-radius:var(--radius);background:rgba(255,255,255,.035)}
+.hit.drop .slot{border-color:var(--accent);background:rgba(90,209,194,.14);
+  box-shadow:0 0 0 2px rgba(90,209,194,.35) inset}
+.hit.drop{background:linear-gradient(180deg,rgba(90,209,194,.10),transparent 60%);border-radius:var(--radius)}
+
+.card{position:absolute;left:0;border-radius:var(--radius);
+  box-shadow:0 1px 2px rgba(0,0,0,.45),0 4px 10px rgba(0,0,0,.25);
+  transition:top .13s cubic-bezier(.2,.8,.3,1);will-change:top}
+.card.nomove{transition:none}
+.face{position:absolute;inset:0;border-radius:var(--radius);
+  background:linear-gradient(160deg,#ffffff,var(--cardbg) 55%,#f2efe6);
+  border:1px solid var(--cardedge);overflow:hidden}
+.face .r{position:absolute;left:6%;top:3%;font-weight:800;letter-spacing:-.03em;line-height:1}
+.face .s{position:absolute;left:6%;font-weight:700;line-height:1}
+.face .big{position:absolute;right:-6%;bottom:-14%;opacity:.14;line-height:1;font-weight:700}
+.face .corner{position:absolute;right:6%;bottom:3%;font-weight:800;line-height:1;transform:rotate(180deg)}
+.back{position:absolute;inset:0;border-radius:var(--radius);border:1px solid #2b3a63;
+  background:
+    repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 3px,transparent 3px 6px),
+    repeating-linear-gradient(-45deg,rgba(255,255,255,.05) 0 3px,transparent 3px 6px),
+    radial-gradient(circle at 50% 42%,rgba(240,196,106,.28),transparent 46%),
+    linear-gradient(170deg,#2b3a6b,#17224a 60%,#101937)}
+.back::after{content:"";position:absolute;inset:14%;border-radius:4px;
+  border:1px solid rgba(240,196,106,.3)}
+.card.sel{box-shadow:0 0 0 2px var(--accent),0 6px 16px rgba(90,209,194,.4);z-index:5}
+.card.hsrc{animation:pulseA .9s ease-in-out infinite}
+.card.hdst{animation:pulseB .9s ease-in-out infinite}
+@keyframes pulseA{0%,100%{box-shadow:0 0 0 2px var(--gold)}50%{box-shadow:0 0 0 5px rgba(240,196,106,.35)}}
+@keyframes pulseB{0%,100%{box-shadow:0 0 0 2px var(--accent)}50%{box-shadow:0 0 0 5px rgba(90,209,194,.35)}}
+.card.ghosted{opacity:.3}
+#drag{position:fixed;inset:0;pointer-events:none;z-index:60}
+#drag .card{transition:none;box-shadow:0 10px 24px rgba(0,0,0,.55)}
+
+/* ---------- bottom ---------- */
+#bot{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+#bot .spacer{flex:1}
+#stock{position:relative;cursor:pointer;flex:0 0 auto}
+#stock .back{position:absolute;inset:0}
+#stock .n{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;
+  font-size:13px;color:#fff;text-shadow:0 1px 3px #000;z-index:3}
+#stock.empty{opacity:.3;cursor:default}
+#stock .l2{transform:translate(3px,-3px);opacity:.6}
+#stock .l3{transform:translate(6px,-6px);opacity:.35}
+
+/* ---------- overlays ---------- */
+.overlay{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
+  background:rgba(5,8,18,.72);backdrop-filter:blur(6px);padding:16px;overflow:auto}
+.overlay.on{display:flex}
+.panel{width:100%;max-width:380px;background:linear-gradient(170deg,#18233f,#111831);
+  border:1px solid var(--line);border-radius:18px;padding:16px;
+  box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.panel h1{margin:0 0 2px;font-size:21px;letter-spacing:-.01em}
+.panel h1 em{font-style:normal;color:var(--gold)}
+.panel p.sub{margin:0 0 12px;color:var(--dim);font-size:12px}
+.panel h2{margin:14px 0 6px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.modes{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.mode{appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.05);
+  color:var(--ink);border-radius:12px;padding:8px 2px;cursor:pointer;text-align:center}
+.mode b{display:block;font-size:18px;line-height:1.1}
+.mode span{font-size:9px;color:var(--dim)}
+.mode.on{border-color:var(--gold);background:rgba(240,196,106,.16)}
+.mode .pips{font-size:10px;margin-top:2px;letter-spacing:-1px}
+.row{display:flex;align-items:center;gap:8px;margin:8px 0}
+.row label{font-size:12px;color:var(--dim);flex:1}
+input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:var(--ink);
+  border:1px solid var(--line);border-radius:8px;padding:7px 8px;font:inherit;text-align:center}
+.switch{position:relative;width:44px;height:24px;flex:0 0 auto}
+.switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:2}
+.switch i{position:absolute;inset:0;border-radius:99px;background:rgba(255,255,255,.14);transition:.18s}
+.switch i::after{content:"";position:absolute;width:18px;height:18px;border-radius:99px;background:#fff;
+  top:3px;left:3px;transition:.18s}
+.switch input:checked + i{background:var(--accent)}
+.switch input:checked + i::after{transform:translateX(20px)}
+.bigbtn{appearance:none;width:100%;margin-top:12px;border:0;border-radius:14px;padding:13px;
+  font:inherit;font-weight:800;font-size:15px;cursor:pointer;color:#0a1020;
+  background:linear-gradient(170deg,var(--gold),#d9a23f)}
+.ghostbtn{appearance:none;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:12px;
+  padding:10px;font:inherit;font-weight:600;background:rgba(255,255,255,.05);color:var(--ink);cursor:pointer}
+.statsgrid{display:grid;grid-template-columns:1fr auto auto auto;gap:4px 10px;font-size:12px;
+  font-variant-numeric:tabular-nums;margin-top:4px}
+.statsgrid .h{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.rules{font-size:12px;color:var(--dim);line-height:1.5;margin:0;padding-left:16px}
+.rules li{margin:3px 0}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%) translateY(14px);
+  background:rgba(10,16,32,.95);border:1px solid var(--line);color:var(--ink);
+  padding:9px 14px;border-radius:999px;font-size:12.5px;font-weight:600;z-index:90;
+  opacity:0;transition:.22s;pointer-events:none;max-width:88vw;text-align:center}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+#spin{width:16px;height:16px;border-radius:99px;border:2px solid rgba(255,255,255,.25);
+  border-top-color:var(--accent);animation:sp .7s linear infinite;display:inline-block;vertical-align:-3px}
+@keyframes sp{to{transform:rotate(360deg)}}
+#winwrap{position:fixed;inset:0;z-index:70;pointer-events:none;overflow:hidden}
+#winwrap .conf{position:absolute;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{0%{transform:translateY(-12vh) rotate(0)}100%{transform:translateY(112vh) rotate(720deg)}}
+@media (min-width:760px){
+  :root{--gap:10px}
+  /* the board centres its own columns, so it just needs a comfortable inset */
+  #board{margin:8px 24px 0}
+  #top,#bot{padding-left:24px;padding-right:24px}
+  .stat b{font-size:17px}
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="top">
+    <div id="statrow">
+      <div class="stat"><b id="tTime">0:00</b><span>Time</span></div>
+      <div class="stat"><b id="tMoves">0</b><span>Moves</span></div>
+      <div class="stat"><b id="tDeal">#1</b><span id="tMode">1 suit</span></div>
+      <div class="spacer"></div>
+      <div id="founds"></div>
+    </div>
+  </div>
+
+  <div id="board">
+    <div id="slots"></div>
+    <div id="cards"></div>
+  </div>
+
+  <div id="bot">
+    <button class="iconbtn" id="bUndo" title="Undo (U)">&#8630; Undo</button>
+    <button class="iconbtn" id="bHint" title="Hint (H)">&#9775; Hint</button>
+    <div class="spacer"></div>
+    <button class="iconbtn" id="bMenu">&#9776; Menu</button>
+    <div id="stock"><div class="back l3"></div><div class="back l2"></div><div class="back"></div><div class="n">0</div></div>
+  </div>
+</div>
+
+<div id="drag"></div>
+<div id="winwrap"></div>
+<div id="toast"></div>
+
+<div class="overlay" id="menu">
+  <div class="panel">
+    <h1>Flip&nbsp;Stack <em>Solitaire</em></h1>
+    <p class="sub">Build up <i>or</i> down by one &mdash; any suit. Move runs only when they match suit.</p>
+
+    <h2>Suits</h2>
+    <div class="modes" id="modeBtns"></div>
+
+    <h2>Deal</h2>
+    <div class="row">
+      <label>Deal number (1&ndash;10000)</label>
+      <input type="number" id="dealNo" min="1" max="10000" value="1">
+    </div>
+    <div class="row">
+      <label>Winnable deals only<br><small style="opacity:.7">Solver checks each deal first</small></label>
+      <span class="switch"><input type="checkbox" id="winOnly" checked><i></i></span>
+    </div>
+    <button class="bigbtn" id="bPlay">Deal &amp; Play</button>
+    <button class="ghostbtn" id="bRandom">Random deal number</button>
+    <button class="ghostbtn" id="bRestart">Restart this deal</button>
+    <button class="ghostbtn" id="bResume" style="display:none">Back to game</button>
+    <button class="ghostbtn" id="bInstall" style="display:none">&#11015; Install as an app</button>
+    <p class="sub" id="iosTip" style="display:none;margin:8px 0 0;text-align:center">
+      To install: tap <b>Share</b> &#9633;&#8593; below, then <b>Add to Home Screen</b>.</p>
+
+    <h2>Your records</h2>
+    <div class="statsgrid" id="statsGrid"></div>
+    <button class="ghostbtn" id="bWipe" style="margin-top:10px">Clear saved records</button>
+
+    <h2>How to play</h2>
+    <ul class="rules">
+      <li>Place a card on one that is <b>one rank higher or lower</b> &mdash; suit and colour don't matter. Ace and King count as neighbours.</li>
+      <li>To move <b>several cards at once</b> they must be the <b>same suit</b> and in an unbroken run, all going the same direction.</li>
+      <li>Mixed stacks come apart one card at a time.</li>
+      <li>13 same-suit cards in a row clear to a foundation automatically.</li>
+      <li>Any card or valid run can go to an <b>empty column</b>.</li>
+      <li>Tap the stock to deal one card onto every column.</li>
+      <li>Harder modes get a wider table, because more suits need more room to sort:
+          1&ndash;2 suits use 5 columns, 3 suits 7, 4 suits 10 and 5 suits 13.
+          The wider tables deal out almost the whole pack, so they start with a small
+          stock &mdash; and 5-suit mode has none at all.</li>
+      <li>Clear every foundation to win.</li>
+    </ul>
+    <p class="sub" style="margin-top:10px">Tap a card then tap a target, or drag it. Keys: U undo, H hint, N new, R restart.</p>
+  </div>
+</div>
+
+<div class="overlay" id="busy">
+  <div class="panel" style="text-align:center;max-width:300px">
+    <h1 style="font-size:17px">Finding a winnable deal</h1>
+    <p class="sub" id="busyTxt" style="margin-bottom:14px">Checking deal #1 <span id="spin"></span></p>
+    <button class="ghostbtn" id="bCancel" style="margin-top:0">Play it unchecked</button>
+  </div>
+</div>
+
+<div class="overlay" id="win">
+  <div class="panel" style="text-align:center">
+    <h1 style="font-size:26px">You cleared it <em>&#9733;</em></h1>
+    <p class="sub" id="winTxt"></p>
+    <div class="statsgrid" id="winGrid"></div>
+    <button class="bigbtn" id="bNext">Next deal</button>
+    <button class="ghostbtn" id="bWinMenu">Menu</button>
+  </div>
+</div>
+
+<div class="overlay" id="tests"><div class="panel" style="max-width:560px">
+  <h1 style="font-size:18px">Engine self&#8209;test</h1>
+  <pre id="testOut" style="white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:8px 0 0"></pre>
+  <button class="ghostbtn" id="bTestClose">Close</button>
+</div></div>
+
+<!-- ==================================================================
+     ENGINE  —  pure game logic. No DOM. Also re-used inside the solver
+     Web Worker (its source text is read from this tag by id).
+     ================================================================== -->
+<script id="engine">
+var FSS = (function(){
+"use strict";
+
+/* ----------------------------------------------------------------
+   CONFIG — everything tweakable lives here.
+   ---------------------------------------------------------------- */
+var CONFIG = {
+  columns:        5,     // default number of tableau columns
+  dealPerColumn:  5,     // default cards dealt to each column at the start
+  faceUpPerColumn:1,     // how many of those are face up (from the top)
+  maxDealNumber:  10000, // seeded deals available per mode
+
+  /* Per-mode layout. More suits need more working space, otherwise the deal
+     cannot be won at all. Delete an entry to fall back to the defaults above.
+     Set columnsByMode to {} to force a flat 5 columns in every mode.      */
+  columnsByMode:        {1:5, 2:5, 3:7, 4:10, 5:13},
+  dealPerColumnByMode:  {1:5, 2:5, 3:5, 4:5,  5:5},
+  faceUpPerColumnByMode:{1:1, 2:1, 3:1, 4:1,  5:1},
+
+  wrapAceKing:      true,  // can an Ace sit on a King (and vice versa)?
+  sameSuitRunsOnly: true,  // must a multi-card move be all one suit?
+  allowMoveToEmpty: true,  // may a card/run move into an empty column?
+  dealToEmptyColumns:true, // does the stock deal onto empty columns too?
+  autoClear:        true,  // clear a 13-card same-suit run automatically
+  setSize:          13,    // cards in a complete run
+
+  /* The solver plays the deal out thousands of times with a guided random
+     policy; if any play-out wins, the deal is provably winnable and we keep
+     the winning line. Budgets are per deal. */
+  solver: {
+    timeBudgetMs:  4000,  // wall-clock limit per deal
+    rolloutBudget: 40000, // play-outs attempted per deal
+    maxMoves:      1200,  // longest line a single play-out may take
+    maxDealScan:   25     // deal numbers to try before giving up on "winnable only"
+  },
+
+  look: {
+    cardAspect:     1.45,  // card height / card width
+    faceDownOffset: 0.125, // vertical overlap for a face-down card (× card height)
+    faceUpOffset:   0.265, // vertical overlap for a face-up card   (× card height)
+    maxCardWidth:   96,    // px, so cards don't get silly on a big screen
+    tightBelow:     44,    // px: narrower than this, cards show rank+suit only
+    tightAspect:    1.80,  // taller cards when they are narrow, to use the screen
+    fillHeight:     0.94,  // spread columns out to use this much of the board
+    maxOffset:      0.80   // a face-up card never shows more than this of itself
+  },
+
+  /* Suit palette. Each 13-card set in a deck recipe points at one of these. */
+  suits: [
+    {key:'S', name:'Spades',   glyph:'♠', color:'#1d2433'},
+    {key:'H', name:'Hearts',   glyph:'♥', color:'#cf2f52'},
+    {key:'D', name:'Diamonds', glyph:'♦', color:'#e07a1f'},
+    {key:'C', name:'Clubs',    glyph:'♣', color:'#2f6f4f'},
+    {key:'M', name:'Moons',    glyph:'☽', color:'#1b86a8'}   // original 5th suit
+  ],
+
+  /* Deck recipes: one entry per 13-card set, naming its suit index. */
+  decks: {
+    1: [0,0,0,0],      // 4 copies of spades            (52)
+    2: [0,0,1,1],      // 2 spades + 2 hearts           (52)
+    3: [0,1,2,0],      // spades, hearts, diamonds, +1 extra spades (52)
+    4: [0,1,2,3],      // standard deck                 (52)
+    5: [0,1,2,3,4]     // four suits + Moons            (65)
+  }
+};
+
+var RANKS = ['','A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+var UP = 128; // bit flag on a card value meaning "face up"
+
+/* card value = suit*13 + (rank-1), plus UP bit when face up */
+function enc(suit,rank,up){ return suit*13 + (rank-1) + (up?UP:0); }
+function suitOf(v){ return (((v & 127))/13)|0; }
+function rankOf(v){ return ((v & 127) % 13) + 1; }
+function isUp(v){ return (v & UP) !== 0; }
+
+/* ----------------------------------------------------------------
+   Seeded shuffle (mulberry32). deal number + mode => always the same deal
+   ---------------------------------------------------------------- */
+function rng(seed){
+  var a = seed >>> 0;
+  return function(){
+    a = (a + 0x6D2B79F5) >>> 0;
+    var t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function seedFor(mode, deal){
+  var h = 2166136261;
+  h = Math.imul(h ^ mode, 16777619);
+  h = Math.imul(h ^ deal, 16777619);
+  h = Math.imul(h ^ (deal >>> 7), 16777619);
+  return h >>> 0;
+}
+
+function columnsFor(mode){
+  var v = CONFIG.columnsByMode && CONFIG.columnsByMode[mode];
+  return v || CONFIG.columns;
+}
+function dealPerColumnFor(mode){
+  var v = CONFIG.dealPerColumnByMode && CONFIG.dealPerColumnByMode[mode];
+  return v || CONFIG.dealPerColumn;
+}
+function faceUpPerColumnFor(mode){
+  var v = CONFIG.faceUpPerColumnByMode && CONFIG.faceUpPerColumnByMode[mode];
+  return v || CONFIG.faceUpPerColumn;
+}
+function buildDeck(mode){
+  var recipe = CONFIG.decks[mode], d = [];
+  for (var i=0;i<recipe.length;i++)
+    for (var r=1;r<=13;r++) d.push(enc(recipe[i], r, false));
+  return d;
+}
+function setsInMode(mode){ return CONFIG.decks[mode].length; }
+
+function newGame(mode, deal){
+  var deck = buildDeck(mode), rand = rng(seedFor(mode, deal));
+  for (var i=deck.length-1;i>0;i--){            // Fisher–Yates
+    var j = Math.floor(rand()*(i+1)), t = deck[i]; deck[i]=deck[j]; deck[j]=t;
+  }
+  var nCols = columnsFor(mode), nPer = dealPerColumnFor(mode);
+  if (nCols * nPer > deck.length) nPer = Math.floor(deck.length / nCols);
+  var st = { mode:mode, deal:deal, cols:[], stock:[], cleared:0, found:[],
+             sets:setsInMode(mode), moves:0 };
+  for (var c=0;c<nCols;c++) st.cols.push([]);
+  var k = 0;
+  for (var row=0;row<nPer;row++)
+    for (var c2=0;c2<nCols;c2++) st.cols[c2].push(deck[k++]);
+  var nUp = faceUpPerColumnFor(mode);
+  for (var c3=0;c3<nCols;c3++){
+    var col = st.cols[c3];
+    for (var u=0;u<nUp && u<col.length;u++)
+      col[col.length-1-u] |= UP;
+  }
+  st.stock = deck.slice(k);   // dealt from the end
+  autoClear(st);
+  return st;
+}
+
+/* ----------------------------------------------------------------
+   Rank adjacency and run validity
+   ---------------------------------------------------------------- */
+function step(a,b){                   // +1 ascending, -1 descending, 0 not adjacent
+  if (b - a === 1) return 1;
+  if (b - a === -1) return -1;
+  if (CONFIG.wrapAceKing){
+    if (a === 13 && b === 1) return 1;
+    if (a === 1 && b === 13) return -1;
+  }
+  return 0;
+}
+function adjacent(a,b){ return step(a,b) !== 0; }
+
+/* A movable run: every card face up, one suit, unbroken, one direction. */
+function isValidRun(vals){
+  if (!vals.length) return false;
+  if (!isUp(vals[0])) return false;
+  var s = suitOf(vals[0]), dir = 0;
+  for (var i=1;i<vals.length;i++){
+    if (!isUp(vals[i])) return false;
+    if (CONFIG.sameSuitRunsOnly && suitOf(vals[i]) !== s) return false;
+    var d = step(rankOf(vals[i-1]), rankOf(vals[i]));
+    if (d === 0) return false;
+    if (dir === 0) dir = d; else if (d !== dir) return false;
+  }
+  return true;
+}
+/* lowest index i such that col.slice(i) is a movable run */
+function runStart(col){
+  if (!col.length) return -1;
+  var n = col.length, last = n-1;
+  if (!isUp(col[last])) return -1;
+  var s = suitOf(col[last]), i = last, dir = 0;
+  while (i > 0){
+    var prev = col[i-1];
+    if (!isUp(prev)) break;
+    if (CONFIG.sameSuitRunsOnly && suitOf(prev) !== s) break;
+    var d = step(rankOf(prev), rankOf(col[i]));
+    if (d === 0) break;
+    if (dir === 0) dir = d; else if (d !== dir) break;
+    i--;
+  }
+  return i;
+}
+/* may this run land on this column? */
+function canPlace(run, destCol){
+  if (!run.length || !isValidRun(run)) return false;
+  if (!destCol.length) return !!CONFIG.allowMoveToEmpty;
+  var top = destCol[destCol.length-1];
+  if (!isUp(top)) return false;
+  return adjacent(rankOf(top), rankOf(run[0]));
+}
+function canMove(st, src, idx, dst){
+  if (src === dst) return false;
+  var col = st.cols[src];
+  if (idx < 0 || idx >= col.length) return false;
+  var s = runStart(col);
+  if (s < 0 || idx < s) return false;
+  return canPlace(col.slice(idx), st.cols[dst]);
+}
+
+/* ----------------------------------------------------------------
+   Auto-clear: top 13 cards of a column form a complete same-suit run
+   ---------------------------------------------------------------- */
+/* A complete set is ALWAYS one suit, whatever sameSuitRunsOnly says. */
+function isCompleteSet(vals){
+  if (vals.length !== CONFIG.setSize) return false;
+  var s = suitOf(vals[0]), dir = 0;
+  if (!isUp(vals[0])) return false;
+  for (var i=1;i<vals.length;i++){
+    if (!isUp(vals[i]) || suitOf(vals[i]) !== s) return false;
+    var d = step(rankOf(vals[i-1]), rankOf(vals[i]));
+    if (d === 0) return false;
+    if (dir === 0) dir = d; else if (d !== dir) return false;
+  }
+  return true;
+}
+function clearableAt(col){
+  var n = CONFIG.setSize;
+  if (col.length < n) return false;
+  return isCompleteSet(col.slice(col.length-n));
+}
+function autoClear(st){
+  var out = [];
+  if (!CONFIG.autoClear) return out;
+  var again = true;
+  while (again){
+    again = false;
+    for (var c=0;c<st.cols.length;c++){
+      var col = st.cols[c];
+      if (clearableAt(col)){
+        var cards = col.splice(col.length-CONFIG.setSize);
+        var rec = {col:c, cards:cards, flipIdx:-1, suit:suitOf(cards[0])};
+        if (col.length && !isUp(col[col.length-1])){
+          col[col.length-1] |= UP; rec.flipIdx = col.length-1;
+        }
+        st.cleared++;
+        if (st.found) st.found.push(rec.suit);
+        out.push(rec); again = true;
+      }
+    }
+  }
+  return out;
+}
+
+/* ----------------------------------------------------------------
+   Reversible operations (used by the solver; the UI also snapshots)
+   ---------------------------------------------------------------- */
+function doMove(st, src, idx, dst){
+  var run = st.cols[src].splice(idx);
+  var d = st.cols[dst];
+  for (var i=0;i<run.length;i++) d.push(run[i]);
+  var rec = {t:'m', src:src, idx:idx, dst:dst, n:run.length, flipIdx:-1, clears:null};
+  var c = st.cols[src];
+  if (c.length && !isUp(c[c.length-1])){ c[c.length-1] |= UP; rec.flipIdx = c.length-1; }
+  rec.clears = autoClear(st);
+  st.moves++;
+  return rec;
+}
+function doDeal(st){
+  var dealt = [];
+  for (var c=0;c<st.cols.length;c++){
+    if (!st.stock.length) break;
+    if (!CONFIG.dealToEmptyColumns && !st.cols[c].length) continue;
+    st.cols[c].push(st.stock.pop() | UP);
+    dealt.push(c);
+  }
+  var rec = {t:'d', dealt:dealt, clears:autoClear(st)};
+  st.moves++;
+  return rec;
+}
+function undoClears(st, clears){
+  for (var i=clears.length-1;i>=0;i--){
+    var cl = clears[i], col = st.cols[cl.col];
+    if (cl.flipIdx >= 0 && col[cl.flipIdx] !== undefined) col[cl.flipIdx] &= ~UP;
+    for (var j=0;j<cl.cards.length;j++) col.push(cl.cards[j]);
+    st.cleared--;
+    if (st.found) st.found.pop();
+  }
+}
+function undoOp(st, rec){
+  undoClears(st, rec.clears);
+  if (rec.t === 'd'){
+    for (var i=rec.dealt.length-1;i>=0;i--){
+      var col = st.cols[rec.dealt[i]];
+      st.stock.push(col.pop() & ~UP);
+    }
+  } else {
+    if (rec.flipIdx >= 0) st.cols[rec.src][rec.flipIdx] &= ~UP;
+    var d = st.cols[rec.dst], run = d.splice(d.length - rec.n);
+    for (var k=0;k<run.length;k++) st.cols[rec.src].push(run[k]);
+  }
+  st.moves--;
+}
+
+/* ----------------------------------------------------------------
+   Move generation
+   ---------------------------------------------------------------- */
+function canDeal(st){
+  if (!st.stock.length) return false;
+  if (!CONFIG.dealToEmptyColumns){
+    for (var c=0;c<st.cols.length;c++) if (!st.cols[c].length) return false;
+  }
+  return true;
+}
+function legalMoves(st, prune){
+  var out = [], nCols = st.cols.length, firstEmpty = -1, c;
+  for (c=0;c<nCols;c++) if (!st.cols[c].length){ firstEmpty = c; break; }
+  for (var src=0;src<nCols;src++){
+    var col = st.cols[src], s = runStart(col);
+    if (s < 0) continue;
+    for (var idx=s;idx<col.length;idx++){
+      var run = col.slice(idx);
+      for (var dst=0;dst<nCols;dst++){
+        if (dst === src) continue;
+        var emptyDst = !st.cols[dst].length;
+        if (prune && emptyDst){
+          if (dst !== firstEmpty) continue;  // all empty columns are the same
+          if (idx === 0) continue;           // whole column -> empty column: pointless
+        }
+        if (!canPlace(run, st.cols[dst])) continue;
+        out.push({src:src, idx:idx, dst:dst, len:run.length,
+                  empties:(idx===0), flips:(idx>0 && !isUp(col[idx-1])), toEmpty:emptyDst});
+      }
+    }
+  }
+  if (canDeal(st)) out.push({deal:true});
+  return out;
+}
+function isWon(st){
+  if (st.stock.length) return false;
+  for (var c=0;c<st.cols.length;c++) if (st.cols[c].length) return false;
+  return true;
+}
+function snapshot(st){
+  return {mode:st.mode, deal:st.deal, cleared:st.cleared, sets:st.sets, moves:st.moves,
+          found:(st.found||[]).slice(),
+          stock:st.stock.slice(), cols:st.cols.map(function(c){return c.slice();})};
+}
+function restore(st, snap){
+  st.cleared = snap.cleared; st.moves = snap.moves;
+  st.found = (snap.found||[]).slice();
+  st.stock = snap.stock.slice();
+  st.cols = snap.cols.map(function(c){return c.slice();});
+}
+/* canonical key: column order does not matter, so sort them */
+function keyOf(st){
+  var parts = [];
+  for (var c=0;c<st.cols.length;c++){
+    var col = st.cols[c], s = '';
+    for (var i=0;i<col.length;i++) s += String.fromCharCode(33 + (col[i] & 127) + (isUp(col[i])?80:0));
+    parts.push(s);
+  }
+  parts.sort();
+  return parts.join('|') + '/' + st.stock.length;
+}
+
+return {
+  CONFIG:CONFIG, RANKS:RANKS, UP:UP,
+  enc:enc, suitOf:suitOf, rankOf:rankOf, isUp:isUp,
+  rng:rng, seedFor:seedFor, buildDeck:buildDeck, setsInMode:setsInMode, newGame:newGame,
+  columnsFor:columnsFor, dealPerColumnFor:dealPerColumnFor, faceUpPerColumnFor:faceUpPerColumnFor,
+  step:step, adjacent:adjacent, isValidRun:isValidRun, runStart:runStart,
+  canPlace:canPlace, canMove:canMove, clearableAt:clearableAt, isCompleteSet:isCompleteSet, autoClear:autoClear,
+  doMove:doMove, doDeal:doDeal, undoOp:undoOp, canDeal:canDeal,
+  legalMoves:legalMoves, isWon:isWon, snapshot:snapshot, restore:restore, keyOf:keyOf
+};
+})();
+if (typeof module !== 'undefined') module.exports = FSS;
+</script>
+
+<!-- ==================================================================
+     SOLVER  —  runs inside a Web Worker so the page never freezes.
+     Not executed on the page itself (type is not JavaScript); its text
+     is combined with the engine text above to build the worker.
+     ================================================================== -->
+<script id="solver" type="javascript/worker">
+var SOLVER = (function(){
+"use strict";
+var C = FSS.CONFIG;
+
+/* How attractive is this move?  Used to steer the randomised play-outs.
+   The big idea: a move that joins two cards of the SAME suit builds toward a
+   complete run, which is the only way to score. */
+function score(st, m){
+  if (m.deal) return -1e5;
+  var src = st.cols[m.src], dst = st.cols[m.dst];
+  var head = src[m.idx], hSuit = FSS.suitOf(head), s = 0;
+
+  if (dst.length){
+    var top = dst[dst.length-1];
+    if (FSS.suitOf(top) === hSuit){
+      s += 600;
+      /* measure the same-suit chain already sitting on the destination */
+      var i = dst.length-1, dir = 0, n = 1;
+      while (i > 0 && FSS.isUp(dst[i-1]) && FSS.suitOf(dst[i-1]) === hSuit){
+        var d = FSS.step(FSS.rankOf(dst[i-1]), FSS.rankOf(dst[i]));
+        if (d === 0) break;
+        if (dir === 0) dir = d; else if (d !== dir) break;
+        i--; n++;
+      }
+      s += n * 60;
+      var jd = FSS.step(FSS.rankOf(top), FSS.rankOf(head));
+      if (dir !== 0 && jd !== dir) s -= 400;   // joins against the chain's direction
+    } else {
+      s -= 40;
+    }
+    if (dst.length + m.len >= C.setSize) s += 200;
+  }
+  if (m.flips)   s += 900;                      // uncovers a face-down card
+  if (m.empties) s += 450;                      // frees a whole column
+  if (m.toEmpty){ s -= 500; if (m.flips) s += 600; if (m.empties) s -= 400; }
+  s += m.len * 25;
+  return s;
+}
+
+/* One randomised greedy play-out. rnd = 0 means play the pure greedy line. */
+function playout(st, rnd, maxMoves, path){
+  var last = null;
+  for (var step=0; step<maxMoves; step++){
+    if (FSS.isWon(st)) return true;
+    var mv = FSS.legalMoves(st, true), i;
+    if (!mv.length) return false;
+    var nd = [];
+    for (i=0;i<mv.length;i++) if (!mv[i].deal) nd.push(mv[i]);
+    var pick = null;
+    if (nd.length){
+      for (i=0;i<nd.length;i++) nd[i]._s = score(st, nd[i]) + (rnd ? Math.random()*rnd : 0);
+      nd.sort(function(a,b){ return b._s - a._s; });
+      var cand = [];
+      for (i=0;i<nd.length;i++)                 // don't simply undo the last move
+        if (!(last && nd[i].src === last.dst && nd[i].dst === last.src)) cand.push(nd[i]);
+      if (!cand.length) cand = nd;
+      pick = cand[0];
+      if (pick._s < 0 && FSS.canDeal(st)) pick = null;   // nothing useful: deal instead
+    }
+    if (!pick){
+      if (!FSS.canDeal(st)) return false;
+      FSS.doDeal(st); path.push({deal:true}); last = null; continue;
+    }
+    FSS.doMove(st, pick.src, pick.idx, pick.dst);
+    path.push({src:pick.src, idx:pick.idx, dst:pick.dst});
+    last = pick;
+  }
+  return FSS.isWon(st);
+}
+
+/* Randomised restarts: many play-outs from the same deal, increasing noise.
+   Returns a real, replayable solution when one is found. */
+function solve(state, opts){
+  opts = opts || {};
+  var timeBudget = opts.timeBudgetMs   || C.solver.timeBudgetMs;
+  var maxRolls   = opts.rolloutBudget  || C.solver.rolloutBudget;
+  var maxMoves   = opts.maxMoves       || C.solver.maxMoves;
+  var start = FSS.snapshot(state);
+  var t0 = Date.now(), best = 0, n = 0;
+
+  for (n=0; n<maxRolls; n++){
+    FSS.restore(state, start);
+    var path = [];
+    var noise = (n === 0) ? 0 : (n % 7 === 0 ? 2200 : 900);
+    var win = playout(state, noise, maxMoves, path);
+    if (state.cleared > best) best = state.cleared;
+    if (win){
+      return { win:true, moves:path.length, solution:path, bestCleared:state.sets,
+               rollouts:n+1, ms:Date.now()-t0, stopped:false };
+    }
+    if ((n & 31) === 0 && Date.now() - t0 > timeBudget) break;
+  }
+  FSS.restore(state, start);
+  return { win:false, moves:0, solution:null, bestCleared:best,
+           rollouts:n, ms:Date.now()-t0, stopped:true };
+}
+return { solve:solve, score:score };
+})();
+</script>
+
+<script id="workerglue" type="javascript/worker">
+self.onmessage = function(e){
+  var d = e.data || {};
+  var opts = d.opts || {};
+  if (d.cmd === 'verify'){
+    var st = FSS.newGame(d.mode, d.deal);
+    var r = SOLVER.solve(st, opts);
+    self.postMessage({type:'verified', deal:d.deal, ok:r.win, info:r});
+    return;
+  }
+  // cmd === 'find' : walk forward from a deal number until one is solvable
+  var scan = d.maxScan || FSS.CONFIG.solver.maxDealScan;
+  var max = FSS.CONFIG.maxDealNumber;
+  for (var i=0;i<scan;i++){
+    var deal = ((d.deal - 1 + i) % max) + 1;
+    self.postMessage({type:'trying', deal:deal, n:i+1, of:scan});
+    var s = FSS.newGame(d.mode, deal);
+    var res = SOLVER.solve(s, opts);
+    if (res.win){ self.postMessage({type:'found', deal:deal, info:res}); return; }
+  }
+  self.postMessage({type:'giveup'});
+};
+</script>
+
+<style>
+#cards,#drag{--cw:60px}
+/* when columns are many and cards get narrow, drop the decoration and keep
+   the rank and suit as large as possible */
+#cards.tight .face .big,#cards.tight .face .corner,
+#drag.tight .face .big,#drag.tight .face .corner{display:none}
+#cards.tight .face .r,#drag.tight .face .r{font-size:calc(var(--cw) * .42);left:50%;transform:translateX(-50%)}
+#cards.tight .face .s,#drag.tight .face .s{font-size:calc(var(--cw) * .38);left:50%;transform:translateX(-50%);top:46%}
+.face .r{font-size:calc(var(--cw) * .30)}
+.face .s{font-size:calc(var(--cw) * .27);top:28%}
+.face .big{font-size:calc(var(--cw) * 1.00)}
+.face .corner{font-size:calc(var(--cw) * .21)}
+</style>
+
+<!-- ==================================================================
+     UI  —  rendering, input (tap + drag), undo, hints, stats, solver glue
+     ================================================================== -->
+<script>
+(function(){
+"use strict";
+var C = FSS.CONFIG;
+var $ = function(id){ return document.getElementById(id); };
+
+/* ---------------- persistent records ---------------- */
+var LSKEY = 'flipstack.records.v1';
+function loadRecs(){
+  try { return JSON.parse(localStorage.getItem(LSKEY)) || {}; }
+  catch(e){ return {}; }
+}
+function saveRecs(r){ try { localStorage.setItem(LSKEY, JSON.stringify(r)); } catch(e){} }
+var recs = loadRecs();
+function recFor(m){
+  if (!recs[m]) recs[m] = {wins:0, played:0, bestTime:null, bestMoves:null};
+  return recs[m];
+}
+
+/* ---------------- state ---------------- */
+var st = null, hist = [], sel = null, geo = null, hint = null, won = false;
+var mode = 4, dealNo = 1, winOnly = true;
+try {
+  var pref = JSON.parse(localStorage.getItem('flipstack.pref.v1') || '{}');
+  if (pref.mode) mode = pref.mode;
+  if (typeof pref.winOnly === 'boolean') winOnly = pref.winOnly;
+} catch(e){}
+function savePref(){
+  try { localStorage.setItem('flipstack.pref.v1', JSON.stringify({mode:mode, winOnly:winOnly})); } catch(e){}
+}
+
+var timer = {start:0, elapsed:0, running:false};
+function tick(){
+  if (timer.running) timer.elapsed = Date.now() - timer.start;
+  $('tTime').textContent = fmtTime(timer.elapsed);
+}
+function fmtTime(ms){
+  var s = Math.floor(ms/1000), m = Math.floor(s/60);
+  return m + ':' + ('0' + (s%60)).slice(-2);
+}
+setInterval(tick, 250);
+
+/* ---------------- layout ---------------- */
+function layout(){
+  if (!st) return;
+  var b = $('board'), W = b.clientWidth, H = b.clientHeight, n = st.cols.length;
+  var gap = Math.max(4, Math.min(12, W * 0.016));
+  var cw = Math.min(C.look.maxCardWidth, (W - gap*(n-1)) / n);
+  var aspect = (cw < C.look.tightBelow) ? C.look.tightAspect : C.look.cardAspect;
+  var ch = cw * aspect;
+  var totalW = cw*n + gap*(n-1), pad = Math.max(0,(W - totalW)/2);
+  var offD = ch * C.look.faceDownOffset, offU = ch * C.look.faceUpOffset;
+
+  function needFor(k){
+    var worst = 0;
+    for (var c=0;c<n;c++){
+      var col = st.cols[c], t = 0;
+      for (var i=0;i<col.length-1;i++) t += (FSS.isUp(col[i]) ? offU : offD) * k;
+      if (t > worst) worst = t;
+    }
+    return worst;
+  }
+  var avail = Math.max(ch, H - 2), room = avail - ch, k = 1, need1 = needFor(1);
+  if (need1 > 0){
+    if (need1 > room) k = room / need1;                       // squeeze to fit
+    else k = Math.min(room * C.look.fillHeight / need1,       // or spread out
+                      C.look.maxOffset / C.look.faceUpOffset);
+  }
+  if (needFor(k) > room && needFor(k) > 0) k = room / needFor(k);   // hard fit
+
+  geo = {cw:cw, ch:ch, gap:gap, pad:pad, k:k, offD:offD*k, offU:offU*k, tops:[]};
+  for (var c2=0;c2<n;c2++){
+    var col = st.cols[c2], tops = [], y = 0;
+    for (var i2=0;i2<col.length;i2++){
+      tops.push(y);
+      y += FSS.isUp(col[i2]) ? geo.offU : geo.offD;
+    }
+    geo.tops.push(tops);
+  }
+  $('cards').style.setProperty('--cw', cw + 'px');
+  $('drag').style.setProperty('--cw', cw + 'px');
+  var tight = cw < C.look.tightBelow;
+  $('cards').classList.toggle('tight', tight);
+  $('drag').classList.toggle('tight', tight);
+
+  var sl = '';
+  for (var c3=0;c3<n;c3++)
+    sl += '<div class="hit" data-c="'+c3+'" style="left:'+(pad + c3*(cw+gap))+'px;width:'+cw+'px">' +
+          '<div class="slot" style="width:'+cw+'px;height:'+ch+'px"></div></div>';
+  $('slots').innerHTML = sl;
+
+  // stock pile size
+  var sw = Math.min(46, cw*0.74);
+  var sp = $('stock');
+  sp.style.width = sw + 'px'; sp.style.height = (sw*C.look.cardAspect) + 'px';
+}
+
+function colLeft(c){ return geo.pad + c * (geo.cw + geo.gap); }
+
+/* ---------------- rendering ---------------- */
+function cardHTML(v, c, i, left, top){
+  var s = C.suits[FSS.suitOf(v)], r = FSS.RANKS[FSS.rankOf(v)];
+  var cls = 'card';
+  if (sel && sel.col === c && i >= sel.idx) cls += ' sel';
+  if (hint){
+    if (hint.src === c && i >= hint.idx) cls += ' hsrc';
+    if (hint.dst === c && i === st.cols[c].length-1) cls += ' hdst';
+  }
+  var inner = FSS.isUp(v)
+    ? '<div class="face" style="color:'+s.color+'"><div class="r">'+r+'</div><div class="s">'+s.glyph+
+      '</div><div class="big">'+s.glyph+'</div><div class="corner">'+r+'</div></div>'
+    : '<div class="back"></div>';
+  return '<div class="'+cls+'" data-c="'+c+'" data-i="'+i+'" style="left:'+left+
+         'px;top:'+top+'px;width:'+geo.cw+'px;height:'+geo.ch+'px;z-index:'+(i+1)+'">'+inner+'</div>';
+}
+function render(){
+  if (!st) return;
+  layout();
+  var h = '';
+  for (var c=0;c<st.cols.length;c++){
+    var col = st.cols[c], left = colLeft(c);
+    for (var i=0;i<col.length;i++) h += cardHTML(col[i], c, i, left, geo.tops[c][i]);
+  }
+  $('cards').innerHTML = h;
+
+  $('tMoves').textContent = st.moves;
+  $('tDeal').textContent  = '#' + st.deal;
+  $('tMode').textContent  = st.mode + (st.mode === 1 ? ' suit' : ' suits');
+  var sp = $('stock');
+  sp.classList.toggle('empty', !FSS.canDeal(st));
+  sp.querySelector('.n').textContent = st.stock.length;
+  $('bUndo').disabled = hist.length === 0;
+
+  var f = '';
+  var sz = Math.min(26, Math.max(16, geo.cw*0.42));
+  for (var k=0;k<st.sets;k++){
+    var got = st.found[k];
+    var suit = (got === undefined) ? null : C.suits[got];
+    f += '<div class="found'+(suit?' filled':'')+'" style="width:'+sz+'px;height:'+(sz*1.45)+
+         'px;color:'+(suit?suit.color:'')+';font-size:'+(sz*0.62)+'px'+(suit?';background:#fbfaf6':'')+'">'+
+         (suit?suit.glyph:'') + '</div>';
+  }
+  $('founds').innerHTML = f;
+}
+window.addEventListener('resize', function(){ render(); });
+window.addEventListener('orientationchange', function(){ setTimeout(render, 120); });
+
+/* ---------------- toast ---------------- */
+var toastT = null;
+function toast(msg){
+  var t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(function(){ t.classList.remove('on'); }, 1500);
+}
+
+/* ---------------- game control ---------------- */
+function startGame(m, d){
+  mode = m; dealNo = d;
+  st = FSS.newGame(m, d);
+  hist = []; sel = null; hint = null; won = false;
+  timer = {start:Date.now(), elapsed:0, running:false};
+  recFor(m).played++; saveRecs(recs);
+  $('menu').classList.remove('on');
+  $('win').classList.remove('on');
+  $('winwrap').innerHTML = '';
+  $('bResume').style.display = '';
+  render(); tick();
+  maybeRotateTip();
+}
+function pushHist(){ hist.push(FSS.snapshot(st)); if (hist.length > 4000) hist.shift(); }
+function afterOp(){
+  sel = null; hint = null;
+  if (!timer.running){ timer.running = true; timer.start = Date.now() - timer.elapsed; }
+  render();
+  if (FSS.isWon(st)) doWin();
+}
+function tryMove(src, idx, dst){
+  if (!FSS.canMove(st, src, idx, dst)) return false;
+  pushHist();
+  FSS.doMove(st, src, idx, dst);
+  afterOp();
+  return true;
+}
+function doStock(){
+  if (won) return;
+  if (!FSS.canDeal(st)){ toast('Stock is empty'); return; }
+  pushHist(); FSS.doDeal(st); afterOp();
+}
+function undo(){
+  if (!hist.length) return;
+  FSS.restore(st, hist.pop());
+  sel = null; hint = null; won = false;
+  render();
+}
+
+/* ---------------- hint ---------------- */
+function hintScore(m){
+  if (m.deal) return -1e6;
+  var s = 0;
+  if (st.cols[m.dst].length + m.len >= C.setSize) s += 60;
+  if (m.flips) s += 900;
+  if (m.empties) s += 450;
+  if (m.toEmpty) s -= 400;
+  if (m.toEmpty && m.flips) s += 500;
+  return s + m.len * 10;
+}
+function showHint(){
+  if (won) return;
+  var mv = FSS.legalMoves(st, true).filter(function(m){ return !m.deal; });
+  if (!mv.length){
+    hint = null; render();
+    toast(FSS.canDeal(st) ? 'No moves left — tap the stock' : 'No legal moves. Undo or restart.');
+    return;
+  }
+  mv.sort(function(a,b){ return hintScore(b) - hintScore(a); });
+  var m = mv[0];
+  hint = {src:m.src, idx:m.idx, dst:m.dst};
+  sel = null; render();
+  setTimeout(function(){ if (hint){ hint = null; render(); } }, 2600);
+}
+
+/* ---------------- win ---------------- */
+function doWin(){
+  won = true; timer.running = false;
+  var r = recFor(st.mode);
+  r.wins++;
+  var t = timer.elapsed;
+  var newTime = (r.bestTime === null || t < r.bestTime);
+  var newMoves = (r.bestMoves === null || st.moves < r.bestMoves);
+  if (newTime) r.bestTime = t;
+  if (newMoves) r.bestMoves = st.moves;
+  saveRecs(recs);
+  confetti();
+  $('winTxt').innerHTML = st.mode + (st.mode===1?' suit':' suits') + ' &middot; deal #' + st.deal +
+    ' &middot; ' + fmtTime(t) + ' &middot; ' + st.moves + (st.moves===1?' move':' moves') +
+    ((newTime||newMoves) ? '<br><b style="color:var(--gold)">New personal best!</b>' : '');
+  $('winGrid').innerHTML =
+    '<div class="h">Record</div><div class="h">Time</div><div class="h">Moves</div><div class="h">Wins</div>' +
+    '<div>' + st.mode + (st.mode===1?' suit':' suits') + '</div>' +
+    '<div>' + (r.bestTime!==null?fmtTime(r.bestTime):'—') + '</div>' +
+    '<div>' + (r.bestMoves!==null?r.bestMoves:'—') + '</div>' +
+    '<div>' + r.wins + '</div>';
+  setTimeout(function(){ $('win').classList.add('on'); }, 1100);
+}
+function confetti(){
+  var wrap = $('winwrap'), cols = C.suits.map(function(s){return s.color;}).concat(['#f0c46a','#ffffff','#5ad1c2']);
+  var h = '';
+  for (var i=0;i<90;i++){
+    var x = Math.random()*100, d = 1.4 + Math.random()*1.8, delay = Math.random()*0.9;
+    h += '<div class="conf" style="left:'+x+'vw;background:'+cols[i%cols.length]+
+         ';animation-duration:'+d+'s;animation-delay:'+delay+'s"></div>';
+  }
+  wrap.innerHTML = h;
+  setTimeout(function(){ wrap.innerHTML = ''; }, 4200);
+}
+
+var rotateTipShown = false;
+function maybeRotateTip(){
+  if (rotateTipShown || !st) return;
+  var portrait = window.innerHeight > window.innerWidth;
+  if (portrait && st.cols.length >= 8 && window.innerWidth < 700){
+    rotateTipShown = true;
+    setTimeout(function(){ toast('Tip: turn your phone sideways for bigger cards'); }, 900);
+  }
+}
+
+/* ---------------- input: tap + drag ---------------- */
+var drag = null;
+function colAtX(clientX){
+  var b = $('board').getBoundingClientRect();
+  var x = clientX - b.left - geo.pad;
+  var c = Math.floor((x + geo.gap/2) / (geo.cw + geo.gap));
+  return Math.max(0, Math.min(st.cols.length-1, c));
+}
+function selectable(c, i){
+  var s = FSS.runStart(st.cols[c]);
+  return s >= 0 && i >= s;
+}
+function clearDrop(){
+  var sl = $('slots').children;
+  for (var i=0;i<sl.length;i++) sl[i].classList.remove('drop');
+}
+function markDrop(c){
+  clearDrop();
+  if (c != null && drag && FSS.canMove(st, drag.col, drag.idx, c))
+    $('slots').children[c].classList.add('drop');
+}
+
+function onDown(ev){
+  if (!st || won) return;
+  if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+  var el = ev.target.closest ? ev.target.closest('.card') : null;
+  var c, i;
+  if (el){ c = +el.dataset.c; i = +el.dataset.i; }
+  else {
+    var hit = ev.target.closest ? ev.target.closest('.hit') : null;
+    if (!hit) return;
+    c = +hit.dataset.c; i = -1;
+  }
+  hint = null;
+  if (i >= 0 && selectable(c, i)){
+    drag = {col:c, idx:i, x0:ev.clientX, y0:ev.clientY, moved:false, ghost:null, over:null};
+    $('board').setPointerCapture && $('board').setPointerCapture(ev.pointerId);
+  } else {
+    drag = {col:c, idx:i, x0:ev.clientX, y0:ev.clientY, moved:false, tapOnly:true};
+  }
+  ev.preventDefault();
+}
+function startGhost(ev){
+  var run = st.cols[drag.col].slice(drag.idx), h = '';
+  var b = $('board').getBoundingClientRect();
+  drag.baseX = b.left + colLeft(drag.col);
+  drag.baseY = b.top + geo.tops[drag.col][drag.idx];
+  drag.dx = drag.baseX - drag.x0; drag.dy = drag.baseY - drag.y0;
+  var y = 0;
+  for (var j=0;j<run.length;j++){
+    var v = run[j], s = C.suits[FSS.suitOf(v)], r = FSS.RANKS[FSS.rankOf(v)];
+    h += '<div class="card" style="left:0;top:'+y+'px;width:'+geo.cw+'px;height:'+geo.ch+
+         'px;z-index:'+(j+1)+'"><div class="face" style="color:'+s.color+'"><div class="r">'+r+
+         '</div><div class="s">'+s.glyph+'</div><div class="big">'+s.glyph+'</div><div class="corner">'+r+
+         '</div></div></div>';
+    y += geo.offU;
+  }
+  var g = document.createElement('div');
+  g.style.cssText = 'position:absolute;left:0;top:0;transform:translate3d(0,0,0)';
+  g.innerHTML = h;
+  $('drag').appendChild(g);
+  drag.ghost = g;
+  // dim the originals
+  var cards = $('cards').children;
+  for (var q=0;q<cards.length;q++){
+    var cd = cards[q];
+    if (+cd.dataset.c === drag.col && +cd.dataset.i >= drag.idx) cd.classList.add('ghosted');
+  }
+  moveGhost(ev);
+}
+function moveGhost(ev){
+  drag.ghost.style.transform = 'translate3d(' + (ev.clientX + drag.dx) + 'px,' +
+                               (ev.clientY + drag.dy - geo.ch*0.12) + 'px,0)';
+}
+function onMove(ev){
+  if (!drag) return;
+  var dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
+  if (!drag.moved && Math.sqrt(dx*dx + dy*dy) > 7) drag.moved = true;
+  if (drag.moved && !drag.tapOnly){
+    if (!drag.ghost) startGhost(ev); else moveGhost(ev);
+    drag.over = colAtX(ev.clientX);
+    markDrop(drag.over);
+  }
+  ev.preventDefault();
+}
+function onUp(ev){
+  if (!drag) return;
+  var d = drag; drag = null;
+  clearDrop();
+  if (d.ghost){ d.ghost.remove(); }
+  if (d.moved && !d.tapOnly){
+    var dst = colAtX(ev.clientX);
+    if (!tryMove(d.col, d.idx, dst)){ render(); toast(whyNot(d.col, d.idx, dst)); }
+    return;
+  }
+  handleTap(d.col, d.idx);
+}
+function whyNot(src, idx, dst){
+  if (src === dst) return 'Dropped back';
+  var run = st.cols[src].slice(idx);
+  if (run.length > 1 && !FSS.isValidRun(run)) return 'That group is not one suit in sequence';
+  if (!st.cols[dst].length) return 'Cannot move there';
+  var top = st.cols[dst][st.cols[dst].length-1];
+  return FSS.RANKS[FSS.rankOf(run[0])] + ' cannot go on ' + FSS.RANKS[FSS.rankOf(top)];
+}
+function handleTap(c, i){
+  if (won) return;
+  // nothing selected yet
+  if (!sel){
+    if (i < 0){ return; }
+    if (!selectable(c, i)){
+      var col = st.cols[c];
+      toast(FSS.isUp(col[i]) ? 'Only a same-suit run can move together' : 'That card is face down');
+      return;
+    }
+    sel = {col:c, idx:i}; render(); return;
+  }
+  // tapping the selection again clears it
+  if (sel.col === c && i >= sel.idx){ sel = null; render(); return; }
+  var from = sel;
+  if (tryMove(from.col, from.idx, c)) return;
+  // couldn't move there — maybe they meant to pick this card instead
+  if (i >= 0 && selectable(c, i)){ sel = {col:c, idx:i}; render(); return; }
+  toast(whyNot(from.col, from.idx, c));
+  sel = null; render();
+}
+var bd = $('board');
+bd.addEventListener('pointerdown', onDown);
+bd.addEventListener('pointermove', onMove);
+bd.addEventListener('pointerup', onUp);
+bd.addEventListener('pointercancel', function(){ 
+  if (drag && drag.ghost) drag.ghost.remove();
+  drag = null; clearDrop(); render();
+});
+bd.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+
+/* ---------------- buttons & keys ---------------- */
+$('stock').addEventListener('click', doStock);
+$('bUndo').addEventListener('click', undo);
+$('bHint').addEventListener('click', showHint);
+$('bMenu').addEventListener('click', openMenu);
+$('bWinMenu').addEventListener('click', function(){ $('win').classList.remove('on'); openMenu(); });
+$('bNext').addEventListener('click', function(){
+  $('win').classList.remove('on');
+  requestDeal(mode, (st.deal % C.maxDealNumber) + 1);
+});
+document.addEventListener('keydown', function(e){
+  if (e.target.tagName === 'INPUT') return;
+  var k = e.key.toLowerCase();
+  if (k === 'u' || (k === 'z' && (e.metaKey || e.ctrlKey))) { undo(); e.preventDefault(); }
+  else if (k === 'h') showHint();
+  else if (k === 'r') { if (st) startGame(mode, st.deal); }
+  else if (k === 'n') { if (st) requestDeal(mode, (st.deal % C.maxDealNumber) + 1); }
+  else if (k === ' ') { doStock(); e.preventDefault(); }
+  else if (k === 'escape') { if ($('menu').classList.contains('on')) closeMenu(); else openMenu(); }
+  else if (k === 't') runTests();
+});
+
+/* ---------------- menu ---------------- */
+function suitPips(m){
+  var out = '';
+  var seen = {};
+  C.decks[m].forEach(function(s){ if (!seen[s]){ seen[s]=1;
+    out += '<span style="color:'+C.suits[s].color+'">'+C.suits[s].glyph+'</span>'; } });
+  return out;
+}
+function buildModes(){
+  var h = '';
+  for (var m=1;m<=5;m++)
+    h += '<button class="mode'+(m===mode?' on':'')+'" data-m="'+m+'"><b>'+m+
+         '</b><span>'+(m===1?'suit':'suits')+'</span><div class="pips">'+suitPips(m)+
+         '</div><span>'+FSS.columnsFor(m)+' cols</span></button>';
+  $('modeBtns').innerHTML = h;
+  Array.prototype.forEach.call($('modeBtns').children, function(b){
+    b.addEventListener('click', function(){
+      mode = +b.dataset.m; savePref(); buildModes(); buildStats();
+    });
+  });
+}
+function buildStats(){
+  var h = '<div class="h">Mode</div><div class="h">Wins</div><div class="h">Best time</div><div class="h">Fewest moves</div>';
+  for (var m=1;m<=5;m++){
+    var r = recs[m] || {};
+    h += '<div>' + m + (m===1?' suit':' suits') + '</div><div>' + (r.wins||0) + '</div><div>' +
+         (r.bestTime!=null?fmtTime(r.bestTime):'—') + '</div><div>' + (r.bestMoves!=null?r.bestMoves:'—') + '</div>';
+  }
+  $('statsGrid').innerHTML = h;
+}
+function openMenu(){
+  buildModes(); buildStats(); refreshInstallUI();
+  $('dealNo').value = st ? st.deal : dealNo;
+  $('winOnly').checked = winOnly;
+  $('bResume').style.display = st ? '' : 'none';
+  $('bRestart').style.display = st ? '' : 'none';
+  $('menu').classList.add('on');
+}
+function closeMenu(){ if (st) $('menu').classList.remove('on'); }
+$('bResume').addEventListener('click', closeMenu);
+$('bRestart').addEventListener('click', function(){ if (st) startGame(mode, st.deal); });
+$('bRandom').addEventListener('click', function(){
+  $('dealNo').value = 1 + Math.floor(Math.random() * C.maxDealNumber);
+});
+$('winOnly').addEventListener('change', function(){ winOnly = $('winOnly').checked; savePref(); });
+$('bWipe').addEventListener('click', function(){
+  recs = {}; saveRecs(recs); buildStats(); toast('Records cleared');
+});
+$('bPlay').addEventListener('click', function(){
+  var d = parseInt($('dealNo').value, 10);
+  if (!(d >= 1 && d <= C.maxDealNumber)) d = 1;
+  requestDeal(mode, d);
+});
+$('bTestClose').addEventListener('click', function(){ $('tests').classList.remove('on'); });
+
+/* ---------------- solver (Web Worker, with a main-thread fallback) ---------------- */
+var worker = null, workerDead = false, fallbackSolve = null;
+function solverSource(){
+  return $('engine').textContent + '\n' + $('solver').textContent + '\n' + $('workerglue').textContent;
+}
+function getWorker(){
+  if (worker || workerDead) return worker;
+  try {
+    var blob = new Blob([solverSource()], {type:'text/javascript'});
+    worker = new Worker(URL.createObjectURL(blob));
+  } catch(e){ workerDead = true; worker = null; }
+  return worker;
+}
+function getFallback(){
+  if (fallbackSolve) return fallbackSolve;
+  try {
+    fallbackSolve = new Function($('engine').textContent + '\n' + $('solver').textContent +
+                                 '\nreturn function(mode,deal,opts){ return SOLVER.solve(FSS.newGame(mode,deal),opts); };')();
+  } catch(e){ fallbackSolve = null; }
+  return fallbackSolve;
+}
+
+var finding = null;
+function requestDeal(m, d){
+  mode = m; savePref();
+  if (!winOnly){ startGame(m, d); return; }
+  var w = getWorker();
+  $('busyTxt').innerHTML = 'Checking deal #' + d + ' <span id="spin"></span>';
+  $('busy').classList.add('on');
+  $('menu').classList.remove('on');
+
+  if (w){
+    finding = {mode:m, cancelled:false};
+    w.onmessage = function(ev){
+      if (finding && finding.cancelled) return;
+      var msg = ev.data;
+      if (msg.type === 'trying'){
+        $('busyTxt').innerHTML = 'Checking deal #' + msg.deal + ' (' + msg.n + ' of ' + msg.of +
+                                 ') <span id="spin"></span>';
+      } else if (msg.type === 'found'){
+        $('busy').classList.remove('on');
+        startGame(m, msg.deal);
+        if (msg.deal !== d) toast('Deal #' + d + ' looked unwinnable — playing #' + msg.deal);
+        else toast('Deal #' + msg.deal + ' — checked, this one can be won');
+      } else if (msg.type === 'giveup'){
+        $('busy').classList.remove('on');
+        startGame(m, d);
+        toast('No winnable deal found nearby — playing #' + d + ' unchecked');
+      }
+    };
+    w.onerror = function(){ workerDead = true; worker = null; $('busy').classList.remove('on'); startGame(m, d); };
+    w.postMessage({cmd:'find', mode:m, deal:d, maxScan:C.solver.maxDealScan, opts:C.solver});
+    return;
+  }
+
+  // no Worker available: scan on the main thread, one deal per animation frame
+  var fb = getFallback();
+  if (!fb){ $('busy').classList.remove('on'); startGame(m, d); return; }
+  var i = 0;
+  finding = {mode:m, cancelled:false};
+  (function step(){
+    if (!finding || finding.cancelled) return;
+    if (i >= C.solver.maxDealScan){
+      $('busy').classList.remove('on'); startGame(m, d);
+      toast('No winnable deal found nearby — playing #' + d + ' unchecked'); return;
+    }
+    var deal = ((d - 1 + i) % C.maxDealNumber) + 1;
+    $('busyTxt').innerHTML = 'Checking deal #' + deal + ' (' + (i+1) + ' of ' + C.solver.maxDealScan +
+                             ') <span id="spin"></span>';
+    setTimeout(function(){
+      if (!finding || finding.cancelled) return;
+      var r = fb(m, deal, C.solver);
+      if (r.win){
+        $('busy').classList.remove('on'); startGame(m, deal);
+        if (deal !== d) toast('Deal #' + d + ' looked unwinnable — playing #' + deal);
+      } else { i++; step(); }
+    }, 40);
+  })();
+}
+$('bCancel').addEventListener('click', function(){
+  if (finding) finding.cancelled = true;
+  if (worker){ worker.terminate(); worker = null; }
+  $('busy').classList.remove('on');
+  var d = parseInt($('dealNo').value, 10) || 1;
+  startGame(mode, d);
+});
+
+/* ---------------- self-tests ---------------- */
+function runTests(){
+  var out = [], pass = 0, fail = 0;
+  function ok(name, cond){ (cond ? pass++ : fail++); out.push((cond?'PASS  ':'FAIL  ') + name); }
+  var E = FSS, U = E.UP, enc = E.enc;
+
+  ok('rank step 4->5 ascends',            E.step(4,5) === 1);
+  ok('rank step 5->4 descends',           E.step(5,4) === -1);
+  ok('rank step 5->7 illegal',            E.step(5,7) === 0);
+  ok('K->A wraps (wrap on)',              E.step(13,1) === 1);
+  ok('A->K wraps (wrap on)',              E.step(1,13) === -1);
+
+  ok('single face-up card is a run',      E.isValidRun([enc(0,7,true)]));
+  ok('face-down card is not a run',       !E.isValidRun([enc(0,7,false)]));
+  ok('same-suit 5-6-7 is a run',          E.isValidRun([enc(1,5,true),enc(1,6,true),enc(1,7,true)]));
+  ok('mixed-suit 5-6-7 is NOT a run',     !E.isValidRun([enc(1,5,true),enc(2,6,true),enc(1,7,true)]));
+  ok('direction must be consistent',      !E.isValidRun([enc(1,5,true),enc(1,6,true),enc(1,5,true)]));
+
+  var mixed = [enc(0,9,true), enc(2,8,true), enc(2,7,true)];
+  ok('runStart finds same-suit tail',     E.runStart(mixed) === 1);
+  ok('runStart stops at face-down',       E.runStart([enc(0,3,false), enc(0,4,true)]) === 1);
+
+  ok('place 5 on 4 (any suit)',           E.canPlace([enc(3,5,true)], [enc(0,4,true)]));
+  ok('place 3 on 4 (any suit)',           E.canPlace([enc(3,3,true)], [enc(0,4,true)]));
+  ok('cannot place 7 on 4',              !E.canPlace([enc(3,7,true)], [enc(0,4,true)]));
+  ok('anything into an empty column',     E.canPlace([enc(3,7,true)], []));
+  ok('cannot place onto a face-down top',!E.canPlace([enc(3,5,true)], [enc(0,4,false)]));
+
+  // move legality on a real state
+  var s = {mode:4, deal:1, sets:4, cleared:0, moves:0, found:[], stock:[], cols:[
+    [enc(0,9,true), enc(2,8,true), enc(2,7,true)],  // col0: 9 spades, then an 8-7 diamond run
+    [enc(1,9,true)],                                // col1: lone 9 of hearts
+    [enc(3,6,true)],                                // col2: lone 6 of clubs
+    [], []                                          // col3, col4: empty
+  ]};
+  ok('same-suit run of 2 may move',       E.canMove(s, 0, 1, 1));
+  ok('mixed run of 3 may NOT move',      !E.canMove(s, 0, 0, 1));
+  ok('top card alone may move',           E.canMove(s, 0, 2, 2));
+  ok('run of 2 cannot land on a 6',      !E.canMove(s, 0, 1, 2));
+  ok('cannot move onto itself',          !E.canMove(s, 0, 2, 0));
+  ok('run may move to empty column',      E.canMove(s, 0, 1, 3));
+  ok('prune: one empty destination only',
+     E.legalMoves(s, true).filter(function(m){ return !m.deal && m.src===0 && m.idx===2 && m.toEmpty; }).length === 1);
+
+  // auto-clear: 13 spades ascending, with a face-down card beneath
+  var col = [enc(1,4,false)];
+  for (var r=1;r<=13;r++) col.push(enc(0,r,true));
+  var s2 = {mode:4, deal:1, sets:4, cleared:0, moves:0, found:[], stock:[], cols:[col,[],[],[],[]]};
+  ok('13-card same-suit run is clearable', E.clearableAt(s2.cols[0]));
+  var cl = E.autoClear(s2);
+  ok('auto-clear removed the set',         s2.cols[0].length === 1 && s2.cleared === 1 && cl.length === 1);
+  ok('auto-clear flipped the card beneath',E.isUp(s2.cols[0][0]));
+  ok('auto-clear recorded the suit',       s2.found[0] === 0);
+
+  // a complete run that is buried does NOT clear
+  var buried = [];
+  for (var r2=1;r2<=13;r2++) buried.push(enc(0,r2,true));
+  buried.push(enc(2,5,true));
+  ok('buried complete run does not clear', !E.clearableAt(buried));
+
+  // 13 mixed-suit in sequence does not clear
+  var mix13 = [];
+  for (var r3=1;r3<=13;r3++) mix13.push(enc(r3 % 2, r3, true));
+  ok('13 mixed-suit cards do not clear',   !E.clearableAt(mix13));
+
+  // move / undo round trip
+  var g = null, mvs = [];
+  for (var dn=1; dn<400 && !mvs.length; dn++){            // find a deal with an opening move
+    g = E.newGame(3, dn);
+    mvs = E.legalMoves(g, true).filter(function(m){ return !m.deal; });
+  }
+  var k0 = E.keyOf(g), m0 = g.moves;
+  if (mvs.length){
+    var rec = E.doMove(g, mvs[0].src, mvs[0].idx, mvs[0].dst);
+    var changed = E.keyOf(g) !== k0;
+    E.undoOp(g, rec);
+    ok('a move changes the state',        changed);
+    ok('undo restores the state exactly', E.keyOf(g) === k0 && g.moves === m0);
+  } else { ok('a move was available to test', false); ok('undo round trip', false); }
+
+  var k1 = E.keyOf(g), stock1 = g.stock.length;
+  var rd = E.doDeal(g);
+  ok('stock deals one card per column',   g.stock.length === stock1 - g.cols.length);
+  E.undoOp(g, rd);
+  ok('undo of a stock deal is exact',     E.keyOf(g) === k1 && g.stock.length === stock1);
+
+  // seeded determinism
+  ok('same deal number = same deal',      E.keyOf(E.newGame(2, 77)) === E.keyOf(E.newGame(2, 77)));
+  ok('other deal number = other deal',    E.keyOf(E.newGame(2, 77)) !== E.keyOf(E.newGame(2, 78)));
+  ok('same number, other mode = other deal', E.keyOf(E.newGame(2, 77)) !== E.keyOf(E.newGame(4, 77)));
+
+  // deck shapes
+  var sizes = [52,52,52,52,65], setsN = [4,4,4,4,5], good = true, gs = true;
+  for (var m=1;m<=5;m++){
+    if (E.buildDeck(m).length !== sizes[m-1]) good = false;
+    if (E.setsInMode(m) !== setsN[m-1]) gs = false;
+  }
+  ok('deck sizes are 52/52/52/52/65',     good);
+  ok('foundation counts are 4/4/4/4/5',   gs);
+  var oneSuit = E.buildDeck(1).every(function(v){ return E.suitOf(v) === 0; });
+  ok('1-suit deck is all spades',         oneSuit);
+  var fiveSuit = {}; E.buildDeck(5).forEach(function(v){ fiveSuit[E.suitOf(v)] = 1; });
+  ok('5-suit deck uses all five suits',   Object.keys(fiveSuit).length === 5);
+  ok('each column gets the configured depth',
+     E.newGame(5,9).cols.every(function(c){ return c.length === E.dealPerColumnFor(5); }));
+  ok('each mode uses its configured column count', [1,2,3,4,5].every(function(m){
+       return E.newGame(m,3).cols.length === E.columnsFor(m); }));
+  ok('each mode starts with its configured face-up count', [1,2,3,4,5].every(function(m){
+       return E.newGame(m,9).cols.every(function(c){ return c.filter(E.isUp).length === E.faceUpPerColumnFor(m); }); }));
+  ok('a fresh game is not won',           !E.isWon(E.newGame(4, 5)));
+
+  var text = out.join('\n') + '\n\n' + pass + ' passed, ' + fail + ' failed.';
+  $('testOut').textContent = text;
+  $('tests').classList.add('on');
+  return {pass:pass, fail:fail, text:text};
+}
+window.FSS_TEST = runTests;
+/* handy from the browser console: see the win animation without playing a game */
+window.FSS_DEMO_WIN = function(){
+  if (!st) return 'start a game first';
+  for (var c=0;c<st.cols.length;c++) st.cols[c].length = 0;
+  st.stock.length = 0; st.found = [];
+  for (var k=0;k<st.sets;k++) st.found.push(C.decks[st.mode][k]);
+  st.cleared = st.sets;
+  render(); doWin(); return 'ok';
+};
+
+/* ---------------- installing as an app ---------------- */
+var installPrompt = null;
+function isStandalone(){
+  try {
+    return window.matchMedia('(display-mode: standalone)').matches ||
+           window.navigator.standalone === true;
+  } catch(e){ return false; }
+}
+function isIOS(){
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function refreshInstallUI(){
+  var canPrompt = !!installPrompt;
+  var showIosTip = isIOS() && !isStandalone() && !canPrompt &&
+                   location.protocol.indexOf('http') === 0;
+  $('bInstall').style.display = canPrompt ? '' : 'none';
+  $('iosTip').style.display   = showIosTip ? '' : 'none';
+}
+window.addEventListener('beforeinstallprompt', function(e){
+  e.preventDefault(); installPrompt = e; refreshInstallUI();
+});
+window.addEventListener('appinstalled', function(){
+  installPrompt = null; refreshInstallUI(); toast('Installed — look for it on your home screen');
+});
+$('bInstall').addEventListener('click', function(){
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  installPrompt.userChoice.then(function(){ installPrompt = null; refreshInstallUI(); });
+});
+
+/* Offline support. Registered only over http(s); opening the file directly
+   from disk has no service worker, which is fine — the game still runs. */
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  });
+}
+
+/* ---------------- boot ---------------- */
+buildModes(); buildStats(); refreshInstallUI();
+$('dealNo').value = 1 + Math.floor(Math.random() * 500);
+$('winOnly').checked = winOnly;
+$('bRestart').style.display = 'none';
+$('menu').classList.add('on');
+if (/[?&]test=1/.test(location.search)) runTests();
+})();
+</script>
+</body>
+</html>
