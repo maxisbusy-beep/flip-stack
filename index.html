@@ -116,13 +116,6 @@ body{
 .panel h1 em{font-style:normal;color:var(--gold)}
 .panel p.sub{margin:0 0 12px;color:var(--dim);font-size:12px}
 .panel h2{margin:14px 0 6px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
-.modes{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
-.mode{appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.05);
-  color:var(--ink);border-radius:12px;padding:8px 2px;cursor:pointer;text-align:center}
-.mode b{display:block;font-size:18px;line-height:1.1}
-.mode span{font-size:9px;color:var(--dim)}
-.mode.on{border-color:var(--gold);background:rgba(240,196,106,.16)}
-.mode .pips{font-size:10px;margin-top:2px;letter-spacing:-1px}
 .row{display:flex;align-items:center;gap:8px;margin:8px 0}
 .row label{font-size:12px;color:var(--dim);flex:1}
 input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:var(--ink);
@@ -163,6 +156,167 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
   .stat b{font-size:17px}
 }
 </style>
+<style>
+/* =================== title screen =================== */
+#menu.home{padding:0;backdrop-filter:none;-webkit-backdrop-filter:none;overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
+  background:
+    radial-gradient(120% 55% at 50% -8%, #2b3c7c 0%, rgba(43,60,124,0) 62%),
+    radial-gradient(90% 45% at 50% 108%, #0f3b44 0%, rgba(15,59,68,0) 62%),
+    linear-gradient(180deg,#141d40,#070b18)}
+#menu.home.on{display:block}
+.homebg{position:absolute;top:0;left:0;right:0;height:480px;pointer-events:none;overflow:hidden;
+  -webkit-mask-image:linear-gradient(180deg,#000 60%,transparent);mask-image:linear-gradient(180deg,#000 60%,transparent)}
+.homebg span{position:absolute;color:#fff;opacity:.05;line-height:1;
+  animation:drift 30s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translate(0,0) rotate(-8deg)}to{transform:translate(18px,-26px) rotate(10deg)}}
+
+.homewrap{position:relative;max-width:440px;margin:0 auto;
+  padding:calc(14px + env(safe-area-inset-top)) 18px calc(26px + env(safe-area-inset-bottom))}
+
+/* hero */
+.hero{text-align:center;padding-top:6px}
+.fan{position:relative;width:200px;height:122px;margin:4px auto 8px}
+.fc{position:absolute;left:50%;bottom:4px;width:66px;height:94px;margin-left:-33px;border-radius:10px;
+  background:linear-gradient(160deg,#ffffff,#f2efe5);border:1px solid #d8d4c6;
+  box-shadow:0 10px 24px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.6) inset;
+  transform-origin:50% 150%;transition:transform .9s cubic-bezier(.2,.9,.25,1.15)}
+.fc b{position:absolute;top:7px;font-size:25px;font-weight:850;line-height:1;letter-spacing:-.03em}
+.fc i{position:absolute;top:35px;font-style:normal;font-size:21px;line-height:1}
+.fc.l{color:#cf2f52;transform:rotate(-23deg)} .fc.l b,.fc.l i{left:9px}
+.fc.r{color:#2f6f4f;transform:rotate(23deg)}  .fc.r b,.fc.r i{right:9px}
+.fc.c{color:#1b86a8;transform:translateY(-6px);z-index:2}
+.fc.c b,.fc.c i{left:0;right:0;text-align:center}
+.fc.c b{top:16px;font-size:30px} .fc.c i{top:50px;font-size:26px}
+.fan.stacked .fc{transform:rotate(0) translateY(0)}
+.fan:not(.stacked){animation:bob 6s ease-in-out 1s infinite}
+@keyframes bob{0%,100%{translate:0 0}50%{translate:0 -5px}}
+
+.logo{margin:0;font-size:42px;font-weight:850;letter-spacing:-.035em;line-height:1.02;
+  background:linear-gradient(180deg,#ffffff 35%,#b9c6ee);-webkit-background-clip:text;background-clip:text;
+  color:transparent}
+.logosub{margin-top:7px;font-size:12px;font-weight:800;letter-spacing:.46em;padding-left:.46em;
+  text-transform:uppercase;color:var(--gold)}
+.tag{margin:12px 0 0;font-size:13.5px;color:var(--dim)}
+
+/* continue bar */
+.resume{display:flex;align-items:center;gap:8px;margin:18px 0 0;padding:10px 10px 10px 14px;
+  border-radius:16px;background:rgba(90,209,194,.10);border:1px solid rgba(90,209,194,.32)}
+.rinfo{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.rinfo b{font-size:13px}
+.rinfo span{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rbtn{appearance:none;border:0;border-radius:11px;padding:9px 14px;font:inherit;font-weight:800;font-size:13px;
+  background:var(--accent);color:#06221f;cursor:pointer}
+.rbtn.ghost{background:rgba(255,255,255,.08);color:var(--ink);padding:8px 9px;display:grid;place-items:center}
+
+/* sections */
+.sect{margin-top:22px}
+.sechead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.sechead span{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.sechead em{font-style:normal;font-size:12px;font-weight:700;color:var(--gold)}
+
+/* mode picker: five little playing cards */
+.modes{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;padding-top:6px}
+.mode{appearance:none;border:0;background:none;padding:0;margin:0;font:inherit;color:var(--ink);
+  cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:7px}
+.mode .mface{position:relative;width:100%;aspect-ratio:5/7;border-radius:11px;
+  background:linear-gradient(160deg,#ffffff,#efece2);border:1px solid #d8d4c6;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  box-shadow:0 5px 14px rgba(0,0,0,.42);transform:scale(.92);
+  transition:transform .22s cubic-bezier(.2,.9,.3,1.3),box-shadow .22s}
+.mode .mnum{font-size:28px;font-weight:850;line-height:1;color:#1d2433;letter-spacing:-.03em}
+.mode .mpips{line-height:1;white-space:nowrap;letter-spacing:.5px}
+.mode .mlabel{font-size:10.5px;font-weight:750;color:var(--dim);transition:color .2s}
+.mode .mdots{display:flex;gap:3px}
+.mode .mdots i{width:5px;height:5px;border-radius:9px;background:rgba(255,255,255,.16)}
+.mode .mdots i.f{background:var(--dot)}
+.mode.on .mface{transform:translateY(-7px) scale(1);
+  box-shadow:0 0 0 2.5px var(--gold),0 14px 28px rgba(240,196,106,.30)}
+.mode.on .mlabel{color:var(--gold)}
+.mode:active .mface{transform:scale(.89)}
+.modeinfo{margin:12px 0 0;text-align:center;font-size:12px;color:var(--dim);min-height:1.3em}
+
+/* play */
+.playbtn{position:relative;overflow:hidden;appearance:none;width:100%;margin-top:22px;border:0;border-radius:18px;
+  padding:13px 16px 12px;cursor:pointer;color:#1a1204;font:inherit;display:flex;flex-direction:column;
+  align-items:center;gap:2px;
+  background:linear-gradient(170deg,#f7d58a,#e9b14d 55%,#d99a33);
+  box-shadow:0 12px 28px rgba(233,177,77,.28),0 1px 0 rgba(255,255,255,.55) inset}
+.playbtn .pt{font-size:21px;font-weight:850;letter-spacing:.01em;line-height:1.1}
+.playbtn .ps{font-size:12px;font-weight:700;opacity:.72}
+.playbtn::after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-60%;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.45),transparent);
+  animation:shine 4.5s ease-in-out 1.6s infinite}
+@keyframes shine{0%{left:-60%}22%,100%{left:130%}}
+.playbtn:active{transform:translateY(1px) scale(.995)}
+
+/* deal row */
+.dealrow{display:flex;gap:8px;margin-top:10px}
+.dealbox{flex:1;min-width:0;display:flex;align-items:center;gap:4px;padding:0 12px;height:46px;border-radius:13px;
+  background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.dealbox span{font-size:13px;color:var(--dim);font-weight:700}
+.dealbox input{flex:1;min-width:0;width:auto;background:none;border:0;padding:0;font:inherit;font-size:17px;
+  font-weight:800;color:var(--ink);text-align:left;font-variant-numeric:tabular-nums}
+.dealbox input:focus{outline:none}
+.dealbox:focus-within{border-color:var(--gold)}
+.dealbox input::-webkit-inner-spin-button,.dealbox input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.dealbox input{-moz-appearance:textfield}
+.chip{appearance:none;display:flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 13px;
+  border-radius:13px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);
+  font:inherit;font-size:13px;font-weight:700;cursor:pointer;flex:0 0 auto}
+.chip.dice{width:46px;padding:0}
+.chip.dice.roll svg{animation:roll .45s ease}
+@keyframes roll{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+.chip.tog{position:relative}
+.chip.tog input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.chip.tog i{position:relative;width:30px;height:18px;border-radius:99px;background:rgba(255,255,255,.18);transition:.18s}
+.chip.tog i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:99px;
+  background:#fff;transition:.18s}
+.chip.tog input:checked + i{background:var(--accent)}
+.chip.tog input:checked + i::after{transform:translateX(12px)}
+
+/* records */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{border-radius:14px;padding:12px 8px 10px;text-align:center;
+  background:linear-gradient(170deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid var(--line)}
+.tile b{display:block;font-size:22px;font-weight:850;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile b.empty{color:rgba(255,255,255,.25)}
+.tile span{display:block;margin-top:5px;font-size:9.5px;font-weight:800;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--dim)}
+.recfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px;font-size:11.5px;color:var(--dim)}
+.linkbtn{appearance:none;background:none;border:0;padding:4px 0;font:inherit;font-size:11.5px;
+  color:var(--dim);text-decoration:underline;text-underline-offset:3px;cursor:pointer;flex:0 0 auto}
+
+/* how to play */
+.howto{margin-top:22px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.howto summary{list-style:none;display:flex;justify-content:space-between;align-items:center;cursor:pointer;
+  padding:14px 16px;font-weight:800;font-size:14px}
+.howto summary::-webkit-details-marker{display:none}
+.howto summary svg{transition:transform .2s;color:var(--dim)}
+.howto[open] summary svg{transform:rotate(180deg)}
+.howto ul{list-style:none;margin:0;padding:0 16px 4px}
+.howto li{padding:12px 0;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5;color:#b9c3d9}
+.howto .rh{font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:5px}
+.howto .ex{display:flex;align-items:center;gap:5px;margin:2px 0 8px;flex-wrap:wrap}
+.mc{display:inline-grid;place-items:center;min-width:24px;height:32px;padding:0 3px;border-radius:5px;
+  background:#fbfaf6;color:#1d2433;font-size:11.5px;font-weight:850;box-shadow:0 2px 5px rgba(0,0,0,.35)}
+.mc.h{color:#cf2f52}
+.ex .ok{color:var(--accent);font-weight:900;margin-right:6px}
+.ex .no{color:var(--warn);font-weight:900}
+.ex .arr{color:var(--dim);font-size:13px}
+.ex .gap{width:10px}
+.howto .ctl{margin:0;padding:12px 16px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+
+.installrow{margin-top:14px;text-align:center}
+.installrow .ghostbtn{margin-top:0}
+.installrow .sub{margin:4px 0 0}
+.foot{margin:18px 0 0;text-align:center;font-size:11px;color:rgba(140,154,184,.6)}
+
+@media (prefers-reduced-motion: reduce){
+  .homebg span,.fan:not(.stacked),.playbtn::after{animation:none}
+  .fc{transition:none}
+}
+</style>
 </head>
 <body>
 
@@ -195,50 +349,104 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
 <div id="winwrap"></div>
 <div id="toast"></div>
 
-<div class="overlay" id="menu">
-  <div class="panel">
-    <h1>Flip&nbsp;Stack <em>Solitaire</em></h1>
-    <p class="sub">Build up <i>or</i> down by one &mdash; any suit. Move runs only when they match suit.</p>
+<div class="overlay home" id="menu">
+  <div class="homebg" aria-hidden="true">
+    <span style="left:5%;top:10%;font-size:60px;animation-duration:26s">&#9824;</span>
+    <span style="left:80%;top:7%;font-size:46px;animation-duration:31s;animation-delay:-8s">&#9829;</span>
+    <span style="left:83%;top:47%;font-size:58px;animation-duration:36s;animation-delay:-14s">&#9789;</span>
+    <span style="left:3%;top:56%;font-size:44px;animation-duration:29s;animation-delay:-5s">&#9830;</span>
+  </div>
 
-    <h2>Suits</h2>
-    <div class="modes" id="modeBtns"></div>
+  <div class="homewrap">
+    <header class="hero">
+      <div class="fan" id="fan" aria-hidden="true">
+        <div class="fc l"><b>7</b><i>&#9829;</i></div>
+        <div class="fc r"><b>8</b><i>&#9827;</i></div>
+        <div class="fc c"><b>9</b><i>&#9789;</i></div>
+      </div>
+      <h1 class="logo">Flip Stack</h1>
+      <div class="logosub">Solitaire</div>
+      <p class="tag">Up or down by one. Match suits to move as one.</p>
+    </header>
 
-    <h2>Deal</h2>
-    <div class="row">
-      <label>Deal number (1&ndash;10000)</label>
-      <input type="number" id="dealNo" min="1" max="10000" value="1">
+    <div class="resume" id="resumeBar" style="display:none">
+      <div class="rinfo"><b>Game in progress</b><span id="resumeInfo"></span></div>
+      <button class="rbtn ghost" id="bRestart" title="Restart this deal" aria-label="Restart this deal">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+      </button>
+      <button class="rbtn" id="bResume">Continue</button>
     </div>
-    <div class="row">
-      <label>Winnable deals only<br><small style="opacity:.7">Solver checks each deal first</small></label>
-      <span class="switch"><input type="checkbox" id="winOnly" checked><i></i></span>
+
+    <section class="sect">
+      <div class="sechead"><span>Choose your game</span></div>
+      <div class="modes" id="modeBtns" role="radiogroup" aria-label="Number of suits"></div>
+      <p class="modeinfo" id="modeInfo"></p>
+    </section>
+
+    <button class="playbtn" id="bPlay">
+      <span class="pt">Play</span>
+      <span class="ps" id="playSub">Deal #1</span>
+    </button>
+
+    <div class="dealrow">
+      <label class="dealbox"><span>Deal&nbsp;#</span>
+        <input type="number" id="dealNo" inputmode="numeric" min="1" max="10000" value="1" aria-label="Deal number">
+      </label>
+      <button class="chip dice" id="bRandom" title="Random deal" aria-label="Random deal number">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="4"/>
+          <circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/>
+          <circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/>
+          <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>
+          <circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/>
+          <circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+      <label class="chip tog" title="The solver checks each deal can be won before you play it">
+        <input type="checkbox" id="winOnly" checked><i></i><span>Winnable</span>
+      </label>
     </div>
-    <button class="bigbtn" id="bPlay">Deal &amp; Play</button>
-    <button class="ghostbtn" id="bRandom">Random deal number</button>
-    <button class="ghostbtn" id="bRestart">Restart this deal</button>
-    <button class="ghostbtn" id="bResume" style="display:none">Back to game</button>
-    <button class="ghostbtn" id="bInstall" style="display:none">&#11015; Install as an app</button>
-    <p class="sub" id="iosTip" style="display:none;margin:8px 0 0;text-align:center">
-      To install: tap <b>Share</b> &#9633;&#8593; below, then <b>Add to Home Screen</b>.</p>
 
-    <h2>Your records</h2>
-    <div class="statsgrid" id="statsGrid"></div>
-    <button class="ghostbtn" id="bWipe" style="margin-top:10px">Clear saved records</button>
+    <section class="sect">
+      <div class="sechead"><span>Your records</span><em id="recMode"></em></div>
+      <div class="tiles" id="statsGrid"></div>
+      <div class="recfoot"><span id="recNote"></span>
+        <button class="linkbtn" id="bWipe">Reset records</button></div>
+    </section>
 
-    <h2>How to play</h2>
-    <ul class="rules">
-      <li>Place a card on one that is <b>one rank higher or lower</b> &mdash; suit and colour don't matter. Ace and King count as neighbours.</li>
-      <li>To move <b>several cards at once</b> they must be the <b>same suit</b> and in an unbroken run, all going the same direction.</li>
-      <li>Mixed stacks come apart one card at a time.</li>
-      <li>13 same-suit cards in a row clear to a foundation automatically.</li>
-      <li>Any card or valid run can go to an <b>empty column</b>.</li>
-      <li>Tap the stock to deal one card onto every column.</li>
-      <li>Harder modes get a wider table, because more suits need more room to sort:
-          1&ndash;2 suits use 5 columns, 3 suits 7, 4 suits 10 and 5 suits 13.
-          The wider tables deal out almost the whole pack, so they start with a small
-          stock &mdash; and 5-suit mode has none at all.</li>
-      <li>Clear every foundation to win.</li>
-    </ul>
-    <p class="sub" style="margin-top:10px">Tap a card then tap a target, or drag it. Keys: U undo, H hint, N new, R restart.</p>
+    <details class="howto">
+      <summary><span>How to play</span>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <ul>
+        <li><div class="rh">Build up <i>or</i> down</div>
+          <div class="ex"><span class="mc">4</span><span class="arr">&larr;</span><span class="mc">5</span><span class="ok">&#10003;</span>
+            <span class="mc">3</span><span class="ok">&#10003;</span><span class="mc">7</span><span class="no">&#10007;</span></div>
+          A card goes on one that's one rank higher or lower. Suit doesn't matter, and Ace and King are neighbours.</li>
+        <li><div class="rh">Same suit moves together</div>
+          <div class="ex"><span class="mc h">6&#9829;</span><span class="mc h">5&#9829;</span><span class="mc h">4&#9829;</span><span class="ok">&#10003;</span>
+            <span class="gap"></span><span class="mc h">6&#9829;</span><span class="mc">5&#9824;</span><span class="no">&#10007;</span></div>
+          You can move several cards at once only if they're all one suit and in order. Mixed stacks come apart one card at a time.</li>
+        <li><div class="rh">Complete a run of 13</div>
+          Thirteen cards of one suit, in order, clear away to a foundation by themselves. Clear them all to win.</li>
+        <li><div class="rh">Use empty columns</div>
+          Any card or movable run can go into an empty column.</li>
+        <li><div class="rh">Deal from the stock</div>
+          Tap the pile at the bottom right to deal one card onto every column.</li>
+        <li><div class="rh">Bigger games, bigger tables</div>
+          More suits need more room to sort, so 3 suits play on 7 columns, 4 on 10 and 5 on 13. Turn your phone sideways for those.</li>
+      </ul>
+      <p class="ctl">Tap a card, then tap where it goes &mdash; or drag it.</p>
+    </details>
+
+    <div class="installrow">
+      <button class="ghostbtn" id="bInstall" style="display:none">&#11015; Install as an app</button>
+      <p class="sub" id="iosTip" style="display:none">
+        To install: tap <b>Share</b> &#9633;&#8593; below, then <b>Add to Home Screen</b>.</p>
+    </div>
+    <p class="foot">10,000 numbered deals per mode &middot; plays offline</p>
   </div>
 </div>
 
@@ -1213,57 +1421,114 @@ document.addEventListener('keydown', function(e){
   else if (k === 't') runTests();
 });
 
-/* ---------------- menu ---------------- */
+/* ---------------- menu (title screen) ---------------- */
+var MODE_META = {
+  1:{name:'Beginner', dot:'#5ad1c2'},
+  2:{name:'Easy',     dot:'#7fd36b'},
+  3:{name:'Medium',   dot:'#f0c46a'},
+  4:{name:'Hard',     dot:'#f0975a'},
+  5:{name:'Expert',   dot:'#ff6b7f'}
+};
+function suitsLabel(m){ return m + (m === 1 ? ' suit' : ' suits'); }
 function suitPips(m){
-  var out = '';
-  var seen = {};
+  var out = '', seen = {}, n = 0;
+  C.decks[m].forEach(function(s){ if (!seen[s]){ seen[s] = 1; n++; } });
+  var size = n <= 2 ? 15 : n === 3 ? 13 : 11;
+  seen = {};
   C.decks[m].forEach(function(s){ if (!seen[s]){ seen[s]=1;
-    out += '<span style="color:'+C.suits[s].color+'">'+C.suits[s].glyph+'</span>'; } });
+    out += '<span style="color:'+C.suits[s].color+';font-size:'+size+'px">'+C.suits[s].glyph+'</span>'; } });
   return out;
 }
 function buildModes(){
   var h = '';
-  for (var m=1;m<=5;m++)
-    h += '<button class="mode'+(m===mode?' on':'')+'" data-m="'+m+'"><b>'+m+
-         '</b><span>'+(m===1?'suit':'suits')+'</span><div class="pips">'+suitPips(m)+
-         '</div><span>'+FSS.columnsFor(m)+' cols</span></button>';
+  for (var m=1;m<=5;m++){
+    var meta = MODE_META[m], dots = '';
+    for (var d=1; d<=5; d++) dots += '<i'+(d<=m?' class="f"':'')+'></i>';
+    h += '<button class="mode'+(m===mode?' on':'')+'" data-m="'+m+'" role="radio" aria-checked="'+(m===mode)+
+         '" aria-label="'+suitsLabel(m)+', '+meta.name+'" style="--dot:'+meta.dot+'">'+
+         '<span class="mface"><span class="mnum">'+m+'</span><span class="mpips">'+suitPips(m)+'</span></span>'+
+         '<span class="mlabel">'+meta.name+'</span><span class="mdots">'+dots+'</span></button>';
+  }
   $('modeBtns').innerHTML = h;
   Array.prototype.forEach.call($('modeBtns').children, function(b){
     b.addEventListener('click', function(){
-      mode = +b.dataset.m; savePref(); buildModes(); buildStats();
+      if (+b.dataset.m === mode) return;
+      mode = +b.dataset.m; savePref();
+      try { if (navigator.vibrate) navigator.vibrate(8); } catch(e){}
+      buildModes(); buildStats(); updateModeInfo();
     });
   });
+  updateModeInfo();
+}
+function updateModeInfo(){
+  var cols = FSS.columnsFor(mode), deck = FSS.buildDeck(mode).length;
+  var stock = deck - cols * FSS.dealPerColumnFor(mode);
+  $('modeInfo').textContent = suitsLabel(mode) + ' · ' + cols + ' columns · ' + deck + ' cards · ' +
+    (stock > 0 ? stock + ' in the stock' : 'no stock');
+}
+function currentDealInput(){
+  var d = parseInt($('dealNo').value, 10);
+  return (d >= 1 && d <= C.maxDealNumber) ? d : null;
+}
+function updatePlaySub(){
+  var d = currentDealInput();
+  $('playSub').textContent = (d ? 'Deal #' + d : 'Pick a deal from 1 to ' + C.maxDealNumber) +
+    (winOnly ? ' · checked winnable' : '');
 }
 function buildStats(){
-  var h = '<div class="h">Mode</div><div class="h">Wins</div><div class="h">Best time</div><div class="h">Fewest moves</div>';
-  for (var m=1;m<=5;m++){
-    var r = recs[m] || {};
-    h += '<div>' + m + (m===1?' suit':' suits') + '</div><div>' + (r.wins||0) + '</div><div>' +
-         (r.bestTime!=null?fmtTime(r.bestTime):'—') + '</div><div>' + (r.bestMoves!=null?r.bestMoves:'—') + '</div>';
+  var r = recs[mode] || {}, wins = r.wins || 0, played = r.played || 0;
+  function tile(val, label){
+    var empty = (val === null || val === undefined);
+    return '<div class="tile"><b'+(empty?' class="empty"':'')+'>'+(empty?'—':val)+'</b><span>'+label+'</span></div>';
   }
-  $('statsGrid').innerHTML = h;
+  $('statsGrid').innerHTML =
+    tile(wins, 'Wins') +
+    tile(r.bestTime != null ? fmtTime(r.bestTime) : null, 'Best time') +
+    tile(r.bestMoves != null ? r.bestMoves : null, 'Fewest moves');
+  $('recMode').textContent = MODE_META[mode].name + ' · ' + suitsLabel(mode);
+  $('recNote').textContent = played === 0 ? 'Win a game to set your first record.'
+    : played + (played === 1 ? ' game' : ' games') + ' played' +
+      (wins ? ' · ' + Math.round(100 * wins / played) + '% won' : '');
 }
 function openMenu(){
   buildModes(); buildStats(); refreshInstallUI();
   $('dealNo').value = st ? st.deal : dealNo;
   $('winOnly').checked = winOnly;
-  $('bResume').style.display = st ? '' : 'none';
-  $('bRestart').style.display = st ? '' : 'none';
+  updatePlaySub();
+  var inGame = !!st && !won;
+  $('resumeBar').style.display = inGame ? '' : 'none';
+  if (inGame){
+    $('resumeInfo').textContent = suitsLabel(st.mode) + ' · Deal #' + st.deal + ' · ' + st.moves +
+      (st.moves === 1 ? ' move' : ' moves') + ' · ' + fmtTime(timer.elapsed) +
+      (st.cleared ? ' · ' + st.cleared + ' cleared' : '');
+  }
+  $('menu').scrollTop = 0;
   $('menu').classList.add('on');
 }
 function closeMenu(){ if (st) $('menu').classList.remove('on'); }
+var fanOpened = false;
+function openFan(){
+  if (fanOpened) return; fanOpened = true;
+  var f = $('fan'); f.classList.add('stacked');
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ f.classList.remove('stacked'); }); });
+}
 $('bResume').addEventListener('click', closeMenu);
-$('bRestart').addEventListener('click', function(){ if (st) startGame(mode, st.deal); });
+$('bRestart').addEventListener('click', function(){ if (st) startGame(st.mode, st.deal); });
 $('bRandom').addEventListener('click', function(){
   $('dealNo').value = 1 + Math.floor(Math.random() * C.maxDealNumber);
+  var b = $('bRandom'); b.classList.remove('roll'); void b.offsetWidth; b.classList.add('roll');
+  updatePlaySub();
 });
-$('winOnly').addEventListener('change', function(){ winOnly = $('winOnly').checked; savePref(); });
+$('dealNo').addEventListener('input', updatePlaySub);
+$('winOnly').addEventListener('change', function(){ winOnly = $('winOnly').checked; savePref(); updatePlaySub(); });
 $('bWipe').addEventListener('click', function(){
-  recs = {}; saveRecs(recs); buildStats(); toast('Records cleared');
+  var ok = true;
+  try { ok = window.confirm('Reset the saved records for all five modes? This cannot be undone.'); } catch(e){}
+  if (!ok) return;
+  recs = {}; saveRecs(recs); buildStats(); toast('Records reset');
 });
 $('bPlay').addEventListener('click', function(){
-  var d = parseInt($('dealNo').value, 10);
-  if (!(d >= 1 && d <= C.maxDealNumber)) d = 1;
+  var d = currentDealInput() || 1;
   requestDeal(mode, d);
 });
 $('bTestClose').addEventListener('click', function(){ $('tests').classList.remove('on'); });
@@ -1522,11 +1787,10 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
 }
 
 /* ---------------- boot ---------------- */
-buildModes(); buildStats(); refreshInstallUI();
 $('dealNo').value = 1 + Math.floor(Math.random() * 500);
-$('winOnly').checked = winOnly;
-$('bRestart').style.display = 'none';
-$('menu').classList.add('on');
+dealNo = +$('dealNo').value;
+openMenu();
+setTimeout(openFan, 250);
 if (/[?&]test=1/.test(location.search)) runTests();
 })();
 </script>
