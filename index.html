@@ -74,7 +74,7 @@ body{
   background:linear-gradient(160deg,#ffffff,var(--cardbg) 55%,#f2efe6);
   border:1px solid var(--cardedge);overflow:hidden}
 .face .r{position:absolute;left:6%;top:3%;font-weight:800;letter-spacing:-.03em;line-height:1}
-.face .s{position:absolute;left:6%;font-weight:700;line-height:1}
+.face .s{position:absolute;right:7%;top:3.5%;font-weight:700;line-height:1}
 .face .big{position:absolute;right:-6%;bottom:-14%;opacity:.14;line-height:1;font-weight:700}
 .face .corner{position:absolute;right:6%;bottom:3%;font-weight:800;line-height:1;transform:rotate(180deg)}
 .back{position:absolute;inset:0;border-radius:var(--radius);border:1px solid #2b3a63;
@@ -521,13 +521,11 @@ var CONFIG = {
 
   look: {
     cardAspect:     1.45,  // card height / card width
-    faceDownOffset: 0.125, // vertical overlap for a face-down card (× card height)
-    faceUpOffset:   0.265, // vertical overlap for a face-up card   (× card height)
+    faceDownOffset: 0.06,  // how much of a covered face-down card shows (× card height): a sliver
+    faceUpOffset:   0.22,  // how much of a covered face-up card shows: just the number strip
+    minCardWidth:   24,    // px: cards shrink to fit a long column, but never below this
     maxCardWidth:   96,    // px, so cards don't get silly on a big screen
-    tightBelow:     44,    // px: narrower than this, cards show rank+suit only
-    tightAspect:    1.80,  // taller cards when they are narrow, to use the screen
-    fillHeight:     0.94,  // spread columns out to use this much of the board
-    maxOffset:      0.80   // a face-up card never shows more than this of itself
+    tightBelow:     44     // px: narrower than this, cards drop their decoration
   },
 
   /* Suit palette. Each 13-card set in a deck recipe points at one of these. */
@@ -1029,10 +1027,10 @@ self.onmessage = function(e){
    the rank and suit as large as possible */
 #cards.tight .face .big,#cards.tight .face .corner,
 #drag.tight .face .big,#drag.tight .face .corner{display:none}
-#cards.tight .face .r,#drag.tight .face .r{font-size:calc(var(--cw) * .42);left:50%;transform:translateX(-50%)}
-#cards.tight .face .s,#drag.tight .face .s{font-size:calc(var(--cw) * .38);left:50%;transform:translateX(-50%);top:46%}
+#cards.tight .face .r,#drag.tight .face .r{font-size:calc(var(--cw) * .36);left:5%}
+#cards.tight .face .s,#drag.tight .face .s{font-size:calc(var(--cw) * .30);right:5%}
 .face .r{font-size:calc(var(--cw) * .30)}
-.face .s{font-size:calc(var(--cw) * .27);top:28%}
+.face .s{font-size:calc(var(--cw) * .25)}
 .face .big{font-size:calc(var(--cw) * 1.00)}
 .face .corner{font-size:calc(var(--cw) * .21)}
 </style>
@@ -1086,58 +1084,57 @@ setInterval(tick, 250);
 function layout(){
   if (!st) return;
   var b = $('board'), W = b.clientWidth, H = b.clientHeight, n = st.cols.length;
+  var L = C.look, A = L.cardAspect, fd = L.faceDownOffset, fu = L.faceUpOffset;
   var gap = Math.max(4, Math.min(12, W * 0.016));
-  var cw = Math.min(C.look.maxCardWidth, (W - gap*(n-1)) / n);
-  var aspect = (cw < C.look.tightBelow) ? C.look.tightAspect : C.look.cardAspect;
-  var ch = cw * aspect;
-  var totalW = cw*n + gap*(n-1), pad = Math.max(0,(W - totalW)/2);
-  var offD = ch * C.look.faceDownOffset, offU = ch * C.look.faceUpOffset;
+  var lane = Math.min(L.maxCardWidth, (W - gap*(n-1)) / n);      // width of a column
+  var totalW = lane*n + gap*(n-1), pad = Math.max(0, (W - totalW) / 2);
 
-  function needFor(k){
-    var worst = 0;
-    for (var c=0;c<n;c++){
-      var col = st.cols[c], t = 0;
-      for (var i=0;i<col.length-1;i++) t += (FSS.isUp(col[i]) ? offU : offD) * k;
-      if (t > worst) worst = t;
-    }
-    return worst;
+  // tallest column, measured in card heights
+  var units = 1;
+  for (var c=0;c<n;c++){
+    var col = st.cols[c], u = 1;
+    for (var i=0;i<col.length-1;i++) u += FSS.isUp(col[i]) ? fu : fd;
+    if (u > units) units = u;
   }
-  var avail = Math.max(ch, H - 2), room = avail - ch, k = 1, need1 = needFor(1);
-  if (need1 > 0){
-    if (need1 > room) k = room / need1;                       // squeeze to fit
-    else k = Math.min(room * C.look.fillHeight / need1,       // or spread out
-                      C.look.maxOffset / C.look.faceUpOffset);
+  // cards are as big as the column width allows, and shrink when a column
+  // gets too long to fit the board
+  var avail = Math.max(40, H - 4);
+  var ch = Math.min(lane * A, avail / units);
+  ch = Math.max(ch, Math.min(lane, L.minCardWidth) * A);
+  var cw = ch / A, offD = ch * fd, offU = ch * fu;
+  if (units * ch > avail && units > 1){                    // at the size floor: squeeze instead
+    var k = (avail - ch) / ((units - 1) * ch);
+    offD *= k; offU *= k;
   }
-  if (needFor(k) > room && needFor(k) > 0) k = room / needFor(k);   // hard fit
 
-  geo = {cw:cw, ch:ch, gap:gap, pad:pad, k:k, offD:offD*k, offU:offU*k, tops:[]};
+  geo = {lane:lane, cw:cw, ch:ch, gap:gap, pad:pad, offD:offD, offU:offU, tops:[]};
   for (var c2=0;c2<n;c2++){
-    var col = st.cols[c2], tops = [], y = 0;
-    for (var i2=0;i2<col.length;i2++){
+    var col2 = st.cols[c2], tops = [], y = 0;
+    for (var i2=0;i2<col2.length;i2++){
       tops.push(y);
-      y += FSS.isUp(col[i2]) ? geo.offU : geo.offD;
+      y += FSS.isUp(col2[i2]) ? offU : offD;
     }
     geo.tops.push(tops);
   }
   $('cards').style.setProperty('--cw', cw + 'px');
   $('drag').style.setProperty('--cw', cw + 'px');
-  var tight = cw < C.look.tightBelow;
+  var tight = cw < L.tightBelow;
   $('cards').classList.toggle('tight', tight);
   $('drag').classList.toggle('tight', tight);
 
   var sl = '';
   for (var c3=0;c3<n;c3++)
-    sl += '<div class="hit" data-c="'+c3+'" style="left:'+(pad + c3*(cw+gap))+'px;width:'+cw+'px">' +
-          '<div class="slot" style="width:'+cw+'px;height:'+ch+'px"></div></div>';
+    sl += '<div class="hit" data-c="'+c3+'" style="left:'+(pad + c3*(lane+gap))+'px;width:'+lane+'px">' +
+          '<div class="slot" style="left:'+((lane-cw)/2)+'px;width:'+cw+'px;height:'+ch+'px"></div></div>';
   $('slots').innerHTML = sl;
 
   // stock pile size
-  var sw = Math.min(46, cw*0.74);
+  var sw = Math.min(46, lane*0.74);
   var sp = $('stock');
-  sp.style.width = sw + 'px'; sp.style.height = (sw*C.look.cardAspect) + 'px';
+  sp.style.width = sw + 'px'; sp.style.height = (sw*A) + 'px';
 }
 
-function colLeft(c){ return geo.pad + c * (geo.cw + geo.gap); }
+function colLeft(c){ return geo.pad + c * (geo.lane + geo.gap) + (geo.lane - geo.cw) / 2; }
 
 /* ---------------- rendering ---------------- */
 function cardHTML(v, c, i, left, top){
@@ -1175,7 +1172,7 @@ function render(){
   $('bUndo').disabled = hist.length === 0;
 
   var f = '';
-  var sz = Math.min(26, Math.max(16, geo.cw*0.42));
+  var sz = Math.min(26, Math.max(16, geo.lane*0.42));
   for (var k=0;k<st.sets;k++){
     var got = st.found[k];
     var suit = (got === undefined) ? null : C.suits[got];
@@ -1303,7 +1300,7 @@ var drag = null;
 function colAtX(clientX){
   var b = $('board').getBoundingClientRect();
   var x = clientX - b.left - geo.pad;
-  var c = Math.floor((x + geo.gap/2) / (geo.cw + geo.gap));
+  var c = Math.floor((x + geo.gap/2) / (geo.lane + geo.gap));
   return Math.max(0, Math.min(st.cols.length-1, c));
 }
 function selectable(c, i){
@@ -1764,6 +1761,17 @@ function runTests(){
 }
 window.FSS_TEST = runTests;
 /* handy from the browser console: see the win animation without playing a game */
+/* for testing from the browser console: play the current winnable deal's own
+   winning line forward n moves (the deal must have been built, ✓) */
+window.FSS_DEV_ADVANCE = function(n){
+  if (!st || !currentBuilt) return 'start a winnable deal first';
+  var sol = currentBuilt.solution, done = st.moves;
+  for (var i=done; i<Math.min(sol.length, done+n); i++){
+    var m = sol[i]; pushHist();
+    if (m.deal) FSS.doDeal(st); else FSS.doMove(st, m.src, m.idx, m.dst);
+  }
+  render(); return st.moves + ' of ' + sol.length;
+};
 window.FSS_DEMO_WIN = function(){
   if (!st) return 'start a game first';
   for (var c=0;c<st.cols.length;c++) st.cols[c].length = 0;
