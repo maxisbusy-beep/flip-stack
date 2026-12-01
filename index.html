@@ -60,6 +60,11 @@ body{
 /* ---------- board ---------- */
 #board{flex:1 1 auto;position:relative;margin:4px 6px 0;touch-action:none}
 .hit{position:absolute;top:0;height:100%}
+.fslot{position:absolute;top:0;border:1.5px dashed rgba(255,255,255,.17);border-radius:var(--radius);
+  background:rgba(255,255,255,.03);display:grid;place-items:center;color:rgba(255,255,255,.14);font-weight:800}
+.fslot.drop{border:1.5px solid var(--gold);background:rgba(240,196,106,.16);color:var(--gold)}
+.fslot.hint{animation:pulseB .9s ease-in-out infinite}
+.card.fcard.deep{box-shadow:0 1px 2px rgba(0,0,0,.45),0 3px 0 -1px #d9d5c8,0 5px 0 -2px #bfb9a6,0 8px 14px rgba(0,0,0,.3)}
 .slot{position:absolute;top:0;left:0;border:1.5px solid rgba(255,255,255,.1);
   border-radius:var(--radius);background:rgba(255,255,255,.035)}
 .hit.drop .slot{border-color:var(--accent);background:rgba(90,209,194,.14);
@@ -327,7 +332,6 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
       <div class="stat"><b id="tMoves">0</b><span>Moves</span></div>
       <div class="stat"><b id="tDeal">#1</b><span id="tMode">1 suit</span></div>
       <div class="spacer"></div>
-      <div id="founds"></div>
     </div>
   </div>
 
@@ -339,6 +343,7 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
   <div id="bot">
     <button class="iconbtn" id="bUndo" title="Undo (U)">&#8630; Undo</button>
     <button class="iconbtn" id="bHint" title="Hint (H)">&#9775; Hint</button>
+    <button class="iconbtn" id="bAuto" title="Send every card that can go up to the foundations (A)">&#8593; Auto</button>
     <div class="spacer"></div>
     <button class="iconbtn" id="bMenu">&#9776; Menu</button>
     <div id="stock"><div class="back l3"></div><div class="back l2"></div><div class="back"></div><div class="n">0</div></div>
@@ -429,8 +434,12 @@ input[type=number],input[type=text]{width:92px;background:rgba(0,0,0,.35);color:
           <div class="ex"><span class="mc h">6&#9829;</span><span class="mc h">5&#9829;</span><span class="mc h">4&#9829;</span><span class="ok">&#10003;</span>
             <span class="gap"></span><span class="mc h">6&#9829;</span><span class="mc">5&#9824;</span><span class="no">&#10007;</span></div>
           You can move several cards at once only if they're all one suit and in order. Mixed stacks come apart one card at a time.</li>
-        <li><div class="rh">Complete a run of 13</div>
-          Thirteen cards of one suit, in order, clear away to a foundation by themselves. Clear them all to win.</li>
+        <li><div class="rh">Build the foundations</div>
+          <div class="ex"><span class="mc h">A&#9829;</span><span class="arr">&rarr;</span><span class="mc h">2&#9829;</span>
+            <span class="arr">&rarr;</span><span class="mc h">3&#9829;</span><span class="arr">&hellip;</span><span class="mc h">K&#9829;</span></div>
+          Aces go up into the row at the top, then the 2, 3&hellip; of the same suit, up to the King.
+          Drag a card up, tap it twice, or press <b>Auto</b>. The top card can come back down if you need it.
+          Get every card up to win.</li>
         <li><div class="rh">Use empty columns</div>
           Any card or movable run can go into an empty column.</li>
         <li><div class="rh">Deal from the stock</div>
@@ -502,8 +511,6 @@ var CONFIG = {
   sameSuitRunsOnly: true,  // must a multi-card move be all one suit?
   allowMoveToEmpty: true,  // may a card/run move into an empty column?
   dealToEmptyColumns:true, // does the stock deal onto empty columns too?
-  autoClear:        true,  // clear a 13-card same-suit run automatically
-  setSize:          13,    // cards in a complete run
 
   /* Winnable deals ("Winnable" switch on). The dealer builds each deal while
      a computer player plays it through, so every deal comes with a proven
@@ -512,7 +519,7 @@ var CONFIG = {
      deals, but slower to build. If a deal resists, kindness rises by
      kindnessStep after every escalateEvery failed attempts.             */
   dealer: {
-    kindness:     {1:0, 2:0.3, 3:0.5, 4:0.65, 5:0.85},
+    kindness:     {1:0, 2:0, 3:0.1, 4:0.2, 5:0.3},
     kindnessStep: 0.1,
     escalateEvery:40,
     maxAttempts:  600,
@@ -604,7 +611,7 @@ function newGame(mode, deal){
   }
   var nCols = columnsFor(mode), nPer = dealPerColumnFor(mode);
   if (nCols * nPer > deck.length) nPer = Math.floor(deck.length / nCols);
-  var st = { mode:mode, deal:deal, cols:[], stock:[], cleared:0, found:[],
+  var st = { mode:mode, deal:deal, cols:[], stock:[], found:emptyFoundations(setsInMode(mode)),
              sets:setsInMode(mode), moves:0 };
   for (var c=0;c<nCols;c++) st.cols.push([]);
   var k = 0;
@@ -617,7 +624,6 @@ function newGame(mode, deal){
       col[col.length-1-u] |= UP;
   }
   st.stock = deck.slice(k);   // dealt from the end
-  autoClear(st);
   return st;
 }
 
@@ -684,60 +690,49 @@ function canMove(st, src, idx, dst){
 }
 
 /* ----------------------------------------------------------------
-   Auto-clear: top 13 cards of a column form a complete same-suit run
+   Foundations: one pile per 13-card set. A pile starts with an Ace
+   and takes the next card of the same suit, up to the King.
    ---------------------------------------------------------------- */
-/* A complete set is ALWAYS one suit, whatever sameSuitRunsOnly says. */
-function isCompleteSet(vals){
-  if (vals.length !== CONFIG.setSize) return false;
-  var s = suitOf(vals[0]), dir = 0;
-  if (!isUp(vals[0])) return false;
-  for (var i=1;i<vals.length;i++){
-    if (!isUp(vals[i]) || suitOf(vals[i]) !== s) return false;
-    var d = step(rankOf(vals[i-1]), rankOf(vals[i]));
-    if (d === 0) return false;
-    if (dir === 0) dir = d; else if (d !== dir) return false;
-  }
-  return true;
+function emptyFoundations(n){ var f = []; for (var i=0;i<n;i++) f.push([]); return f; }
+/* may face-up card v go on pile p? */
+function canFound(st, v, p){
+  var pile = st.found[p];
+  if (!pile || !isUp(v)) return false;
+  if (!pile.length) return rankOf(v) === 1;
+  var top = pile[pile.length-1];
+  return suitOf(top) === suitOf(v) && rankOf(v) === rankOf(top) + 1;
 }
-function clearableAt(col){
-  var n = CONFIG.setSize;
-  if (col.length < n) return false;
-  return isCompleteSet(col.slice(col.length-n));
+/* the first pile card v can go on, or -1 */
+function foundTarget(st, v){
+  for (var p=0;p<st.found.length;p++) if (canFound(st, v, p)) return p;
+  return -1;
 }
-function autoClear(st){
-  var out = [];
-  if (!CONFIG.autoClear) return out;
-  var again = true;
-  while (again){
-    again = false;
-    for (var c=0;c<st.cols.length;c++){
-      var col = st.cols[c];
-      if (clearableAt(col)){
-        var cards = col.splice(col.length-CONFIG.setSize);
-        var rec = {col:c, cards:cards, flipIdx:-1, suit:suitOf(cards[0])};
-        if (col.length && !isUp(col[col.length-1])){
-          col[col.length-1] |= UP; rec.flipIdx = col.length-1;
-        }
-        st.cleared++;
-        if (st.found) st.found.push(rec.suit);
-        out.push(rec); again = true;
-      }
-    }
-  }
-  return out;
+function foundCount(st){
+  var n = 0;
+  for (var p=0;p<st.found.length;p++) n += st.found[p].length;
+  return n;
+}
+function canToFound(st, src, p){
+  var col = st.cols[src];
+  return !!col && col.length > 0 && canFound(st, col[col.length-1], p);
+}
+function canFromFound(st, p, dst){
+  var pile = st.found[p];
+  if (!pile || !pile.length || !st.cols[dst]) return false;
+  return canPlace([pile[pile.length-1]], st.cols[dst]);
 }
 
 /* ----------------------------------------------------------------
-   Reversible operations (used by the solver; the UI also snapshots)
+   Reversible operations (used by the deal builder; the UI also snapshots)
    ---------------------------------------------------------------- */
+function flipTop(col){
+  if (col.length && !isUp(col[col.length-1])){ col[col.length-1] |= UP; return col.length-1; }
+  return -1;
+}
 function doMove(st, src, idx, dst){
-  var run = st.cols[src].splice(idx);
-  var d = st.cols[dst];
+  var run = st.cols[src].splice(idx), d = st.cols[dst];
   for (var i=0;i<run.length;i++) d.push(run[i]);
-  var rec = {t:'m', src:src, idx:idx, dst:dst, n:run.length, flipIdx:-1, clears:null};
-  var c = st.cols[src];
-  if (c.length && !isUp(c[c.length-1])){ c[c.length-1] |= UP; rec.flipIdx = c.length-1; }
-  rec.clears = autoClear(st);
+  var rec = {t:'m', src:src, idx:idx, dst:dst, n:run.length, flipIdx:flipTop(st.cols[src])};
   st.moves++;
   return rec;
 }
@@ -749,32 +744,52 @@ function doDeal(st){
     st.cols[c].push(st.stock.pop() | UP);
     dealt.push(c);
   }
-  var rec = {t:'d', dealt:dealt, clears:autoClear(st)};
+  st.moves++;
+  return {t:'d', dealt:dealt};
+}
+/* top card of a column up onto foundation pile p */
+function doToFound(st, src, p){
+  st.found[p].push(st.cols[src].pop());
+  var rec = {t:'f', src:src, p:p, flipIdx:flipTop(st.cols[src])};
   st.moves++;
   return rec;
 }
-function undoClears(st, clears){
-  for (var i=clears.length-1;i>=0;i--){
-    var cl = clears[i], col = st.cols[cl.col];
-    if (cl.flipIdx >= 0 && col[cl.flipIdx] !== undefined) col[cl.flipIdx] &= ~UP;
-    for (var j=0;j<cl.cards.length;j++) col.push(cl.cards[j]);
-    st.cleared--;
-    if (st.found) st.found.pop();
-  }
+/* top card of foundation pile p back down onto a column */
+function doFromFound(st, p, dst){
+  st.cols[dst].push(st.found[p].pop());
+  st.moves++;
+  return {t:'b', p:p, dst:dst};
 }
 function undoOp(st, rec){
-  undoClears(st, rec.clears);
   if (rec.t === 'd'){
     for (var i=rec.dealt.length-1;i>=0;i--){
       var col = st.cols[rec.dealt[i]];
       st.stock.push(col.pop() & ~UP);
     }
+  } else if (rec.t === 'f'){
+    if (rec.flipIdx >= 0) st.cols[rec.src][rec.flipIdx] &= ~UP;
+    st.cols[rec.src].push(st.found[rec.p].pop());
+  } else if (rec.t === 'b'){
+    st.found[rec.p].push(st.cols[rec.dst].pop());
   } else {
     if (rec.flipIdx >= 0) st.cols[rec.src][rec.flipIdx] &= ~UP;
     var d = st.cols[rec.dst], run = d.splice(d.length - rec.n);
     for (var k=0;k<run.length;k++) st.cols[rec.src].push(run[k]);
   }
   st.moves--;
+}
+/* play any recorded move: {deal}, {found, src, p}, {back, p, dst} or {src, idx, dst} */
+function canApply(st, m){
+  if (m.deal)  return canDeal(st);
+  if (m.found) return canToFound(st, m.src, m.p);
+  if (m.back)  return canFromFound(st, m.p, m.dst);
+  return canMove(st, m.src, m.idx, m.dst);
+}
+function applyMove(st, m){
+  if (m.deal)  return doDeal(st);
+  if (m.found) return doToFound(st, m.src, m.p);
+  if (m.back)  return doFromFound(st, m.p, m.dst);
+  return doMove(st, m.src, m.idx, m.dst);
 }
 
 /* ----------------------------------------------------------------
@@ -787,12 +802,18 @@ function canDeal(st){
   }
   return true;
 }
+/* prune: skip moves that never help (used by hints and the deal builder),
+   including taking cards back off the foundations */
 function legalMoves(st, prune){
-  var out = [], nCols = st.cols.length, firstEmpty = -1, c;
+  var out = [], nCols = st.cols.length, firstEmpty = -1, c, p;
   for (c=0;c<nCols;c++) if (!st.cols[c].length){ firstEmpty = c; break; }
   for (var src=0;src<nCols;src++){
     var col = st.cols[src], s = runStart(col);
     if (s < 0) continue;
+    // the top card up to a foundation
+    p = foundTarget(st, col[col.length-1]);
+    if (p >= 0) out.push({found:true, src:src, p:p, len:1, empties:(col.length===1),
+                          flips:(col.length>1 && !isUp(col[col.length-2])), toEmpty:false});
     for (var idx=s;idx<col.length;idx++){
       var run = col.slice(idx);
       for (var dst=0;dst<nCols;dst++){
@@ -808,6 +829,10 @@ function legalMoves(st, prune){
       }
     }
   }
+  if (!prune){
+    for (p=0;p<st.found.length;p++)
+      for (var d2=0;d2<nCols;d2++) if (canFromFound(st, p, d2)) out.push({back:true, p:p, dst:d2, len:1});
+  }
   if (canDeal(st)) out.push({deal:true});
   return out;
 }
@@ -817,26 +842,31 @@ function isWon(st){
   return true;
 }
 function snapshot(st){
-  return {mode:st.mode, deal:st.deal, cleared:st.cleared, sets:st.sets, moves:st.moves,
-          found:(st.found||[]).slice(),
+  return {mode:st.mode, deal:st.deal, sets:st.sets, moves:st.moves,
+          found:st.found.map(function(p){return p.slice();}),
           stock:st.stock.slice(), cols:st.cols.map(function(c){return c.slice();})};
 }
 function restore(st, snap){
-  st.cleared = snap.cleared; st.moves = snap.moves;
-  st.found = (snap.found||[]).slice();
+  st.moves = snap.moves;
+  st.found = snap.found.map(function(p){return p.slice();});
   st.stock = snap.stock.slice();
   st.cols = snap.cols.map(function(c){return c.slice();});
 }
-/* canonical key: column order does not matter, so sort them */
+/* canonical key: column order and pile order do not matter, so sort them */
 function keyOf(st){
-  var parts = [];
+  var parts = [], tops = [];
   for (var c=0;c<st.cols.length;c++){
     var col = st.cols[c], s = '';
     for (var i=0;i<col.length;i++) s += String.fromCharCode(33 + (col[i] & 127) + (isUp(col[i])?80:0));
     parts.push(s);
   }
   parts.sort();
-  return parts.join('|') + '/' + st.stock.length;
+  for (var p=0;p<st.found.length;p++){
+    var pile = st.found[p];
+    tops.push(pile.length ? String.fromCharCode(33 + (pile[pile.length-1] & 127)) : '-');
+  }
+  tops.sort();
+  return parts.join('|') + '/' + st.stock.length + '/' + tops.join('');
 }
 
 /* ----------------------------------------------------------------
@@ -861,6 +891,7 @@ function topRun(col){
 /* how handy card v would be if it appeared now (dealt onto, or revealed in, destCol) */
 function usefulness(v, st, destCol){
   var sc = 0, r = rankOf(v), su = suitOf(v);
+  if (foundTarget(st, v | UP) >= 0) sc += 10;
   for (var c=0;c<st.cols.length;c++){
     var col = st.cols[c];
     if (!col.length) continue;
@@ -883,12 +914,13 @@ function usefulness(v, st, destCol){
 }
 /* the builder's player: tidy, and only mixes suits when that buys something */
 function buildScore(st, m){
+  if (m.found) return 2000 + (m.flips ? 900 : 0) + (m.empties ? 450 : 0);
   var src = st.cols[m.src], dst = st.cols[m.dst], head = src[m.idx], sc = 0;
   if (dst.length){
     var t = dst[dst.length-1], tr = topRun(dst), d = step(rankOf(t), rankOf(head));
     var runDir = (m.len > 1) ? step(rankOf(head), rankOf(src[m.idx+1])) : 0;
     if (suitOf(t) === suitOf(head) && (tr.dir === 0 || tr.dir === d) && (runDir === 0 || runDir === d))
-      sc += 1000 + 10 * (tr.len + m.len);
+      sc += 1000 + 10 * (tr.len + m.len) + (d === -1 ? 150 : 0);   // counting down streams onto a foundation
     else if (!m.flips && !m.empties) sc -= 300;
   }
   if (m.flips)   sc += 900;
@@ -913,7 +945,7 @@ function tryBuild(mode, rand, kind){
   var nCols = columnsFor(mode), per = dealPerColumnFor(mode), nUp = faceUpPerColumnFor(mode);
   var pool = buildDeck(mode), c, i;
   if (nCols * per > pool.length) per = Math.floor(pool.length / nCols);
-  var st = {mode:mode, deal:0, cols:[], stock:[], cleared:0, found:[], sets:setsInMode(mode), moves:0};
+  var st = {mode:mode, deal:0, cols:[], stock:[], found:emptyFoundations(setsInMode(mode)), sets:setsInMode(mode), moves:0};
   var fin = {cols:[], stock:[]};
   for (c=0;c<nCols;c++){
     var a = [], b = [];
@@ -952,9 +984,11 @@ function tryBuild(mode, rand, kind){
     for (i=0;i<nd.length;i++){
       var m = nd[i];
       if (m._s < 0 && canDeal(st)) break;              // nothing worthwhile: deal instead
-      var rec = doMove(st, m.src, m.idx, m.dst), k = keyOf(st);
+      var rec = applyMove(st, m), k = keyOf(st);
       if (seen.has(k)){ undoOp(st, rec); continue; }    // never go round in circles
-      seen.add(k); path.push({src:m.src, idx:m.idx, dst:m.dst}); reveal(); moved = true; break;
+      seen.add(k);
+      path.push(m.found ? {found:true, src:m.src, p:m.p} : {src:m.src, idx:m.idx, dst:m.dst});
+      reveal(); moved = true; break;
     }
     if (moved) continue;
     if (!canDeal(st)) return null;
@@ -969,17 +1003,14 @@ function tryBuild(mode, rand, kind){
   return null;
 }
 function gameFromDeal(mode, deal, built){
-  var st = {mode:mode, deal:deal, cleared:0, found:[], sets:setsInMode(mode), moves:0,
-            cols:built.cols.map(function(c){ return c.slice(); }), stock:built.stock.slice()};
-  autoClear(st);
-  return st;
+  return {mode:mode, deal:deal, found:emptyFoundations(setsInMode(mode)), sets:setsInMode(mode), moves:0,
+          cols:built.cols.map(function(c){ return c.slice(); }), stock:built.stock.slice()};
 }
 function replaySolution(mode, built){
   var st = gameFromDeal(mode, 0, built), sol = built.solution;
   for (var i=0;i<sol.length;i++){
-    var m = sol[i];
-    if (m.deal){ if (!canDeal(st)) return false; doDeal(st); }
-    else { if (!canMove(st, m.src, m.idx, m.dst)) return false; doMove(st, m.src, m.idx, m.dst); }
+    if (!canApply(st, sol[i])) return false;
+    applyMove(st, sol[i]);
   }
   return isWon(st);
 }
@@ -1000,7 +1031,10 @@ return {
   rng:rng, seedFor:seedFor, buildDeck:buildDeck, setsInMode:setsInMode, newGame:newGame,
   columnsFor:columnsFor, dealPerColumnFor:dealPerColumnFor, faceUpPerColumnFor:faceUpPerColumnFor,
   step:step, adjacent:adjacent, isValidRun:isValidRun, runStart:runStart,
-  canPlace:canPlace, canMove:canMove, clearableAt:clearableAt, isCompleteSet:isCompleteSet, autoClear:autoClear,
+  canPlace:canPlace, canMove:canMove,
+  emptyFoundations:emptyFoundations, canFound:canFound, foundTarget:foundTarget, foundCount:foundCount,
+  canToFound:canToFound, canFromFound:canFromFound, doToFound:doToFound, doFromFound:doFromFound,
+  canApply:canApply, applyMove:applyMove,
   doMove:doMove, doDeal:doDeal, undoOp:undoOp, canDeal:canDeal,
   legalMoves:legalMoves, isWon:isWon, snapshot:snapshot, restore:restore, keyOf:keyOf,
   buildWinnableDeal:buildWinnableDeal, gameFromDeal:gameFromDeal, replaySolution:replaySolution
@@ -1097,17 +1131,18 @@ function layout(){
     if (u > units) units = u;
   }
   // cards are as big as the column width allows, and shrink when a column
-  // gets too long to fit the board
-  var avail = Math.max(40, H - 4);
-  var ch = Math.min(lane * A, avail / units);
+  // gets too long to fit the board under the row of foundations
+  var FG = 0.14;                                           // gap below the foundation row (x card height)
+  var avail = Math.max(60, H - 4);
+  var ch = Math.min(lane * A, avail / (units + 1 + FG));
   ch = Math.max(ch, Math.min(lane, L.minCardWidth) * A);
   var cw = ch / A, offD = ch * fd, offU = ch * fu;
-  if (units * ch > avail && units > 1){                    // at the size floor: squeeze instead
-    var k = (avail - ch) / ((units - 1) * ch);
+  if ((units + 1 + FG) * ch > avail && units > 1){         // at the size floor: squeeze instead
+    var k = Math.max(0.2, (avail - ch * (2 + FG)) / ((units - 1) * ch));
     offD *= k; offU *= k;
   }
 
-  geo = {lane:lane, cw:cw, ch:ch, gap:gap, pad:pad, offD:offD, offU:offU, tops:[]};
+  geo = {lane:lane, cw:cw, ch:ch, gap:gap, pad:pad, offD:offD, offU:offU, fy:ch * (1 + FG), tops:[]};
   for (var c2=0;c2<n;c2++){
     var col2 = st.cols[c2], tops = [], y = 0;
     for (var i2=0;i2<col2.length;i2++){
@@ -1123,8 +1158,12 @@ function layout(){
   $('drag').classList.toggle('tight', tight);
 
   var sl = '';
+  for (var p=0;p<st.found.length;p++)
+    sl += '<div class="fslot" data-f="'+p+'" style="left:'+(pad + p*(lane+gap) + (lane-cw)/2)+'px;width:'+cw+
+          'px;height:'+ch+'px"><span style="font-size:'+(cw*0.42)+'px">A</span></div>';
   for (var c3=0;c3<n;c3++)
-    sl += '<div class="hit" data-c="'+c3+'" style="left:'+(pad + c3*(lane+gap))+'px;width:'+lane+'px">' +
+    sl += '<div class="hit" data-c="'+c3+'" style="left:'+(pad + c3*(lane+gap))+'px;width:'+lane+
+          'px;top:'+geo.fy+'px;height:'+Math.max(ch, H - geo.fy)+'px">' +
           '<div class="slot" style="left:'+((lane-cw)/2)+'px;width:'+cw+'px;height:'+ch+'px"></div></div>';
   $('slots').innerHTML = sl;
 
@@ -1137,50 +1176,53 @@ function layout(){
 function colLeft(c){ return geo.pad + c * (geo.lane + geo.gap) + (geo.lane - geo.cw) / 2; }
 
 /* ---------------- rendering ---------------- */
-function cardHTML(v, c, i, left, top){
+function faceHTML(v){
   var s = C.suits[FSS.suitOf(v)], r = FSS.RANKS[FSS.rankOf(v)];
+  return '<div class="face" style="color:'+s.color+'"><div class="r">'+r+'</div><div class="s">'+s.glyph+
+         '</div><div class="big">'+s.glyph+'</div><div class="corner">'+r+'</div></div>';
+}
+function cardName(v){ return FSS.RANKS[FSS.rankOf(v)] + C.suits[FSS.suitOf(v)].glyph; }
+function cardHTML(v, c, i, left, top){
   var cls = 'card';
   if (sel && sel.col === c && i >= sel.idx) cls += ' sel';
   if (hint){
     if (hint.src === c && i >= hint.idx) cls += ' hsrc';
     if (hint.dst === c && i === st.cols[c].length-1) cls += ' hdst';
   }
-  var inner = FSS.isUp(v)
-    ? '<div class="face" style="color:'+s.color+'"><div class="r">'+r+'</div><div class="s">'+s.glyph+
-      '</div><div class="big">'+s.glyph+'</div><div class="corner">'+r+'</div></div>'
-    : '<div class="back"></div>';
+  var inner = FSS.isUp(v) ? faceHTML(v) : '<div class="back"></div>';
   return '<div class="'+cls+'" data-c="'+c+'" data-i="'+i+'" style="left:'+left+
-         'px;top:'+top+'px;width:'+geo.cw+'px;height:'+geo.ch+'px;z-index:'+(i+1)+'">'+inner+'</div>';
+         'px;top:'+top+'px;width:'+geo.cw+'px;height:'+geo.ch+'px;z-index:'+(i+2)+'">'+inner+'</div>';
+}
+function foundCardHTML(p){
+  var pile = st.found[p];
+  if (!pile.length) return '';
+  var cls = 'card fcard' + (pile.length > 1 ? ' deep' : '');
+  if (sel && sel.f === p) cls += ' sel';
+  if (hint && hint.f === p) cls += ' hdst';
+  return '<div class="'+cls+'" data-f="'+p+'" style="left:'+colLeft(p)+'px;top:0;width:'+geo.cw+
+         'px;height:'+geo.ch+'px;z-index:1">'+faceHTML(pile[pile.length-1])+'</div>';
 }
 function render(){
   if (!st) return;
   layout();
   var h = '';
+  for (var p=0;p<st.found.length;p++) h += foundCardHTML(p);
   for (var c=0;c<st.cols.length;c++){
     var col = st.cols[c], left = colLeft(c);
-    for (var i=0;i<col.length;i++) h += cardHTML(col[i], c, i, left, geo.tops[c][i]);
+    for (var i=0;i<col.length;i++) h += cardHTML(col[i], c, i, left, geo.fy + geo.tops[c][i]);
   }
   $('cards').innerHTML = h;
+  var fs = $('slots').querySelectorAll('.fslot');
+  for (var q=0;q<fs.length;q++) fs[q].classList.toggle('hint', !!hint && hint.f === +fs[q].dataset.f);
 
   $('tMoves').textContent = st.moves;
-  $('tDeal').textContent  = '#' + st.deal + (st.winnable ? ' \u2713' : '');
-  $('tDeal').title = st.winnable ? 'Built to be winnable' : 'Plain shuffle \u2014 may not be winnable';
+  $('tDeal').textContent  = '#' + st.deal + (st.winnable ? ' ✓' : '');
+  $('tDeal').title = st.winnable ? 'Built to be winnable' : 'Plain shuffle — may not be winnable';
   $('tMode').textContent  = st.mode + (st.mode === 1 ? ' suit' : ' suits');
   var sp = $('stock');
   sp.classList.toggle('empty', !FSS.canDeal(st));
   sp.querySelector('.n').textContent = st.stock.length;
   $('bUndo').disabled = hist.length === 0;
-
-  var f = '';
-  var sz = Math.min(26, Math.max(16, geo.lane*0.42));
-  for (var k=0;k<st.sets;k++){
-    var got = st.found[k];
-    var suit = (got === undefined) ? null : C.suits[got];
-    f += '<div class="found'+(suit?' filled':'')+'" style="width:'+sz+'px;height:'+(sz*1.45)+
-         'px;color:'+(suit?suit.color:'')+';font-size:'+(sz*0.62)+'px'+(suit?';background:#fbfaf6':'')+'">'+
-         (suit?suit.glyph:'') + '</div>';
-  }
-  $('founds').innerHTML = f;
 }
 window.addEventListener('resize', function(){ render(); });
 window.addEventListener('orientationchange', function(){ setTimeout(render, 120); });
@@ -1215,13 +1257,6 @@ function afterOp(){
   render();
   if (FSS.isWon(st)) doWin();
 }
-function tryMove(src, idx, dst){
-  if (!FSS.canMove(st, src, idx, dst)) return false;
-  pushHist();
-  FSS.doMove(st, src, idx, dst);
-  afterOp();
-  return true;
-}
 function doStock(){
   if (won) return;
   if (!FSS.canDeal(st)){ toast('Stock is empty'); return; }
@@ -1237,8 +1272,9 @@ function undo(){
 /* ---------------- hint ---------------- */
 function hintScore(m){
   if (m.deal) return -1e6;
-  var s = 0;
-  if (st.cols[m.dst].length + m.len >= C.setSize) s += 60;
+  if (m.found) return 1500 + (m.flips ? 900 : 0) + (m.empties ? 450 : 0);
+  var s = 0, top = st.cols[m.dst][st.cols[m.dst].length-1], head = st.cols[m.src][m.idx];
+  if (top !== undefined && FSS.suitOf(top) === FSS.suitOf(head)) s += 300;   // builds a same-suit run
   if (m.flips) s += 900;
   if (m.empties) s += 450;
   if (m.toEmpty) s -= 400;
@@ -1255,7 +1291,7 @@ function showHint(){
   }
   mv.sort(function(a,b){ return hintScore(b) - hintScore(a); });
   var m = mv[0];
-  hint = {src:m.src, idx:m.idx, dst:m.dst};
+  hint = m.found ? {src:m.src, idx:st.cols[m.src].length-1, f:m.p} : {src:m.src, idx:m.idx, dst:m.dst};
   sel = null; render();
   setTimeout(function(){ if (hint){ hint = null; render(); } }, 2600);
 }
@@ -1295,7 +1331,10 @@ function confetti(){
   setTimeout(function(){ wrap.innerHTML = ''; }, 4200);
 }
 
-/* ---------------- input: tap + drag ---------------- */
+/* ---------------- input: tap + drag ----------------
+   A source is {col, idx} (a column card and everything above it) or {f}
+   (the top card of a foundation pile). A target is {col} or {f}; f = -1
+   means "whichever foundation pile takes it".                          */
 var drag = null;
 function colAtX(clientX){
   var b = $('board').getBoundingClientRect();
@@ -1303,53 +1342,105 @@ function colAtX(clientX){
   var c = Math.floor((x + geo.gap/2) / (geo.lane + geo.gap));
   return Math.max(0, Math.min(st.cols.length-1, c));
 }
+function targetAt(clientX, clientY){
+  var b = $('board').getBoundingClientRect(), c = colAtX(clientX);
+  if (clientY - b.top < geo.fy) return {f: c < st.found.length ? c : -1};
+  return {col:c};
+}
 function selectable(c, i){
   var s = FSS.runStart(st.cols[c]);
   return s >= 0 && i >= s;
 }
-function clearDrop(){
-  var sl = $('slots').children;
-  for (var i=0;i<sl.length;i++) sl[i].classList.remove('drop');
+/* turn a source + target into a concrete legal action, or null */
+function resolveAction(src, tgt){
+  if (!src || !tgt) return null;
+  if (src.f != null){
+    if (tgt.col == null || !FSS.canFromFound(st, src.f, tgt.col)) return null;
+    return {kind:'down', p:src.f, dst:tgt.col};
+  }
+  if (tgt.f != null){
+    var col = st.cols[src.col];
+    if (!col || src.idx !== col.length-1) return null;          // one card at a time goes up
+    var p = (tgt.f >= 0 && FSS.canToFound(st, src.col, tgt.f)) ? tgt.f : FSS.foundTarget(st, col[col.length-1]);
+    return p >= 0 ? {kind:'up', src:src.col, p:p} : null;
+  }
+  return FSS.canMove(st, src.col, src.idx, tgt.col) ? {kind:'move', src:src.col, idx:src.idx, dst:tgt.col} : null;
 }
-function markDrop(c){
+function doAction(a){
+  pushHist();
+  if (a.kind === 'up') FSS.doToFound(st, a.src, a.p);
+  else if (a.kind === 'down') FSS.doFromFound(st, a.p, a.dst);
+  else FSS.doMove(st, a.src, a.idx, a.dst);
+  afterOp();
+}
+function whyNot(src, tgt){
+  if (src.f != null){
+    if (tgt.col == null) return 'Drop it on a column';
+    var v = st.found[src.f][st.found[src.f].length-1], d = st.cols[tgt.col];
+    return cardName(v) + ' can’t go on ' + cardName(d[d.length-1]);
+  }
+  var col = st.cols[src.col];
+  if (tgt.f != null){
+    if (src.idx !== col.length-1) return 'Cards go up one at a time, from the top';
+    var c = col[col.length-1];
+    if (FSS.rankOf(c) === 1) return 'No empty foundation for that Ace';
+    return cardName(c) + ' needs the ' + FSS.RANKS[FSS.rankOf(c)-1] + C.suits[FSS.suitOf(c)].glyph + ' up there first';
+  }
+  if (src.col === tgt.col) return 'Dropped back';
+  var run = col.slice(src.idx);
+  if (run.length > 1 && !FSS.isValidRun(run)) return 'That group is not one suit in sequence';
+  if (!st.cols[tgt.col].length) return 'Cannot move there';
+  var top = st.cols[tgt.col][st.cols[tgt.col].length-1];
+  return FSS.RANKS[FSS.rankOf(run[0])] + ' cannot go on ' + FSS.RANKS[FSS.rankOf(top)];
+}
+function clearDrop(){
+  var els = $('slots').querySelectorAll('.drop');
+  for (var i=0;i<els.length;i++) els[i].classList.remove('drop');
+}
+function markDrop(tgt){
   clearDrop();
-  if (c != null && drag && FSS.canMove(st, drag.col, drag.idx, c))
-    $('slots').children[c].classList.add('drop');
+  var a = drag && resolveAction(drag.src, tgt);
+  if (!a) return;
+  var el = (a.kind === 'up') ? $('slots').querySelector('.fslot[data-f="'+a.p+'"]')
+                             : $('slots').querySelector('.hit[data-c="'+a.dst+'"]');
+  if (el) el.classList.add('drop');
 }
 
 function onDown(ev){
   if (!st || won) return;
   if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-  var el = ev.target.closest ? ev.target.closest('.card') : null;
-  var c, i;
-  if (el){ c = +el.dataset.c; i = +el.dataset.i; }
-  else {
+  var el = ev.target.closest ? ev.target.closest('.card') : null, src = null, tap = null;
+  if (el && el.dataset.f != null){ src = {f:+el.dataset.f}; tap = src; }
+  else if (el){
+    tap = {col:+el.dataset.c, idx:+el.dataset.i};
+    if (selectable(tap.col, tap.idx)) src = tap;
+  } else {
+    var fsl = ev.target.closest ? ev.target.closest('.fslot') : null;
     var hit = ev.target.closest ? ev.target.closest('.hit') : null;
-    if (!hit) return;
-    c = +hit.dataset.c; i = -1;
+    if (fsl) tap = {f:+fsl.dataset.f};
+    else if (hit) tap = {col:+hit.dataset.c, idx:-1};
+    else return;
   }
   hint = null;
-  if (i >= 0 && selectable(c, i)){
-    drag = {col:c, idx:i, x0:ev.clientX, y0:ev.clientY, moved:false, ghost:null, over:null};
-    $('board').setPointerCapture && $('board').setPointerCapture(ev.pointerId);
-  } else {
-    drag = {col:c, idx:i, x0:ev.clientX, y0:ev.clientY, moved:false, tapOnly:true};
-  }
+  drag = {src:src, tap:tap, x0:ev.clientX, y0:ev.clientY, moved:false, ghost:null};
+  if (src && $('board').setPointerCapture) $('board').setPointerCapture(ev.pointerId);
   ev.preventDefault();
 }
 function startGhost(ev){
-  var run = st.cols[drag.col].slice(drag.idx), h = '';
-  var b = $('board').getBoundingClientRect();
-  drag.baseX = b.left + colLeft(drag.col);
-  drag.baseY = b.top + geo.tops[drag.col][drag.idx];
+  var b = $('board').getBoundingClientRect(), cards, h = '', y = 0;
+  if (drag.src.f != null){
+    var pile = st.found[drag.src.f];
+    cards = [pile[pile.length-1]];
+    drag.baseX = b.left + colLeft(drag.src.f); drag.baseY = b.top;
+  } else {
+    cards = st.cols[drag.src.col].slice(drag.src.idx);
+    drag.baseX = b.left + colLeft(drag.src.col);
+    drag.baseY = b.top + geo.fy + geo.tops[drag.src.col][drag.src.idx];
+  }
   drag.dx = drag.baseX - drag.x0; drag.dy = drag.baseY - drag.y0;
-  var y = 0;
-  for (var j=0;j<run.length;j++){
-    var v = run[j], s = C.suits[FSS.suitOf(v)], r = FSS.RANKS[FSS.rankOf(v)];
+  for (var j=0;j<cards.length;j++){
     h += '<div class="card" style="left:0;top:'+y+'px;width:'+geo.cw+'px;height:'+geo.ch+
-         'px;z-index:'+(j+1)+'"><div class="face" style="color:'+s.color+'"><div class="r">'+r+
-         '</div><div class="s">'+s.glyph+'</div><div class="big">'+s.glyph+'</div><div class="corner">'+r+
-         '</div></div></div>';
+         'px;z-index:'+(j+1)+'">'+faceHTML(cards[j])+'</div>';
     y += geo.offU;
   }
   var g = document.createElement('div');
@@ -1357,11 +1448,12 @@ function startGhost(ev){
   g.innerHTML = h;
   $('drag').appendChild(g);
   drag.ghost = g;
-  // dim the originals
-  var cards = $('cards').children;
-  for (var q=0;q<cards.length;q++){
-    var cd = cards[q];
-    if (+cd.dataset.c === drag.col && +cd.dataset.i >= drag.idx) cd.classList.add('ghosted');
+  var els = $('cards').children;                                   // dim the originals
+  for (var q=0;q<els.length;q++){
+    var cd = els[q];
+    if (drag.src.f != null ? +cd.dataset.f === drag.src.f && cd.dataset.f != null
+                           : cd.dataset.c != null && +cd.dataset.c === drag.src.col && +cd.dataset.i >= drag.src.idx)
+      cd.classList.add('ghosted');
   }
   moveGhost(ev);
 }
@@ -1373,10 +1465,9 @@ function onMove(ev){
   if (!drag) return;
   var dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
   if (!drag.moved && Math.sqrt(dx*dx + dy*dy) > 7) drag.moved = true;
-  if (drag.moved && !drag.tapOnly){
+  if (drag.moved && drag.src){
     if (!drag.ghost) startGhost(ev); else moveGhost(ev);
-    drag.over = colAtX(ev.clientX);
-    markDrop(drag.over);
+    markDrop(targetAt(ev.clientX, ev.clientY));
   }
   ev.preventDefault();
 }
@@ -1384,48 +1475,65 @@ function onUp(ev){
   if (!drag) return;
   var d = drag; drag = null;
   clearDrop();
-  if (d.ghost){ d.ghost.remove(); }
-  if (d.moved && !d.tapOnly){
-    var dst = colAtX(ev.clientX);
-    if (!tryMove(d.col, d.idx, dst)){ render(); toast(whyNot(d.col, d.idx, dst)); }
+  if (d.ghost) d.ghost.remove();
+  if (d.moved && d.src){
+    var tgt = targetAt(ev.clientX, ev.clientY), a = resolveAction(d.src, tgt);
+    if (a) doAction(a);
+    else { render(); toast(whyNot(d.src, tgt)); }
     return;
   }
-  handleTap(d.col, d.idx);
+  handleTap(d.tap);
 }
-function whyNot(src, idx, dst){
-  if (src === dst) return 'Dropped back';
-  var run = st.cols[src].slice(idx);
-  if (run.length > 1 && !FSS.isValidRun(run)) return 'That group is not one suit in sequence';
-  if (!st.cols[dst].length) return 'Cannot move there';
-  var top = st.cols[dst][st.cols[dst].length-1];
-  return FSS.RANKS[FSS.rankOf(run[0])] + ' cannot go on ' + FSS.RANKS[FSS.rankOf(top)];
-}
-function handleTap(c, i){
-  if (won) return;
-  // nothing selected yet
-  if (!sel){
-    if (i < 0){ return; }
-    if (!selectable(c, i)){
-      var col = st.cols[c];
-      toast(FSS.isUp(col[i]) ? 'Only a same-suit run can move together' : 'That card is face down');
+function handleTap(t){
+  if (won || !t) return;
+  if (!sel){                                                       // pick something up
+    if (t.f != null){ if (st.found[t.f].length){ sel = {f:t.f}; render(); } return; }
+    if (t.idx < 0) return;
+    if (!selectable(t.col, t.idx)){
+      toast(FSS.isUp(st.cols[t.col][t.idx]) ? 'Only a same-suit run can move together' : 'That card is face down');
       return;
     }
-    sel = {col:c, idx:i}; render(); return;
+    sel = {col:t.col, idx:t.idx}; render(); return;
   }
-  // tapping the selection again clears it
-  if (sel.col === c && i >= sel.idx){ sel = null; render(); return; }
-  var from = sel;
-  if (tryMove(from.col, from.idx, c)) return;
-  // couldn't move there — maybe they meant to pick this card instead
-  if (i >= 0 && selectable(c, i)){ sel = {col:c, idx:i}; render(); return; }
-  toast(whyNot(from.col, from.idx, c));
+  // tapping the selection again: a lone top card goes up if it can, otherwise let go
+  if (sel.f != null && t.f === sel.f){ sel = null; render(); return; }
+  if (sel.col != null && t.col === sel.col && t.idx >= sel.idx){
+    var up = resolveAction(sel, {f:-1});
+    if (up){ doAction(up); return; }
+    sel = null; render(); return;
+  }
+  var from = sel, tgt = (t.f != null) ? {f:t.f} : {col:t.col};
+  var a = resolveAction(from, tgt);
+  if (a){ doAction(a); return; }
+  // couldn't go there: maybe they meant to pick this up instead
+  if (t.f != null && st.found[t.f].length){ sel = {f:t.f}; render(); return; }
+  if (t.col != null && t.idx >= 0 && selectable(t.col, t.idx)){ sel = {col:t.col, idx:t.idx}; render(); return; }
+  toast(whyNot(from, tgt));
   sel = null; render();
+}
+/* send every card that can go up, up (one undo step) */
+function autoUp(){
+  if (!st || won) return;
+  var before = FSS.snapshot(st), moved = 0, again = true;
+  while (again){
+    again = false;
+    for (var c=0;c<st.cols.length;c++){
+      var col = st.cols[c];
+      if (!col.length) continue;
+      var p = FSS.foundTarget(st, col[col.length-1]);
+      if (p >= 0){ FSS.doToFound(st, c, p); moved++; again = true; }
+    }
+  }
+  if (!moved){ toast('Nothing can go up right now'); return; }
+  hist.push(before); if (hist.length > 4000) hist.shift();
+  afterOp();
+  if (!won) toast(moved + (moved === 1 ? ' card' : ' cards') + ' sent up');
 }
 var bd = $('board');
 bd.addEventListener('pointerdown', onDown);
 bd.addEventListener('pointermove', onMove);
 bd.addEventListener('pointerup', onUp);
-bd.addEventListener('pointercancel', function(){ 
+bd.addEventListener('pointercancel', function(){
   if (drag && drag.ghost) drag.ghost.remove();
   drag = null; clearDrop(); render();
 });
@@ -1435,6 +1543,7 @@ bd.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 $('stock').addEventListener('click', doStock);
 $('bUndo').addEventListener('click', undo);
 $('bHint').addEventListener('click', showHint);
+$('bAuto').addEventListener('click', autoUp);
 $('bMenu').addEventListener('click', openMenu);
 $('bWinMenu').addEventListener('click', function(){ $('win').classList.remove('on'); openMenu(); });
 $('bNext').addEventListener('click', function(){
@@ -1446,6 +1555,7 @@ document.addEventListener('keydown', function(e){
   var k = e.key.toLowerCase();
   if (k === 'u' || (k === 'z' && (e.metaKey || e.ctrlKey))) { undo(); e.preventDefault(); }
   else if (k === 'h') showHint();
+  else if (k === 'a') autoUp();
   else if (k === 'r') restartGame();
   else if (k === 'n') { if (st) requestDeal(mode, (st.deal % C.maxDealNumber) + 1); }
   else if (k === ' ') { doStock(); e.preventDefault(); }
@@ -1532,7 +1642,7 @@ function openMenu(){
   if (inGame){
     $('resumeInfo').textContent = suitsLabel(st.mode) + ' · Deal #' + st.deal + ' · ' + st.moves +
       (st.moves === 1 ? ' move' : ' moves') + ' · ' + fmtTime(timer.elapsed) +
-      (st.cleared ? ' · ' + st.cleared + ' cleared' : '');
+      (FSS.foundCount(st) ? ' · ' + FSS.foundCount(st) + ' up' : '');
   }
   $('menu').scrollTop = 0;
   $('menu').classList.add('on');
@@ -1650,7 +1760,7 @@ function runTests(){
   ok('cannot place onto a face-down top',!E.canPlace([enc(3,5,true)], [enc(0,4,false)]));
 
   // move legality on a real state
-  var s = {mode:4, deal:1, sets:4, cleared:0, moves:0, found:[], stock:[], cols:[
+  var s = {mode:4, deal:1, sets:4, moves:0, found:E.emptyFoundations(4), stock:[], cols:[
     [enc(0,9,true), enc(2,8,true), enc(2,7,true)],  // col0: 9 spades, then an 8-7 diamond run
     [enc(1,9,true)],                                // col1: lone 9 of hearts
     [enc(3,6,true)],                                // col2: lone 6 of clubs
@@ -1665,26 +1775,43 @@ function runTests(){
   ok('prune: one empty destination only',
      E.legalMoves(s, true).filter(function(m){ return !m.deal && m.src===0 && m.idx===2 && m.toEmpty; }).length === 1);
 
-  // auto-clear: 13 spades ascending, with a face-down card beneath
-  var col = [enc(1,4,false)];
-  for (var r=1;r<=13;r++) col.push(enc(0,r,true));
-  var s2 = {mode:4, deal:1, sets:4, cleared:0, moves:0, found:[], stock:[], cols:[col,[],[],[],[]]};
-  ok('13-card same-suit run is clearable', E.clearableAt(s2.cols[0]));
-  var cl = E.autoClear(s2);
-  ok('auto-clear removed the set',         s2.cols[0].length === 1 && s2.cleared === 1 && cl.length === 1);
-  ok('auto-clear flipped the card beneath',E.isUp(s2.cols[0][0]));
-  ok('auto-clear recorded the suit',       s2.found[0] === 0);
+  // foundations: Ace first, then the same suit upward
+  var F = {mode:4, deal:1, sets:4, moves:0, found:E.emptyFoundations(4), stock:[], cols:[
+    [enc(2,4,false), enc(1,1,true)],          // col0: A of hearts on a hidden card
+    [enc(1,2,true)],                          // col1: 2 of hearts
+    [enc(0,2,true)],                          // col2: 2 of spades
+    [enc(1,3,true)],                          // col3: 3 of hearts
+    [enc(3,5,true)]                           // col4: 5 of clubs
+  ]};
+  ok('a 2 cannot start a foundation',       !E.canToFound(F, 1, 0));
+  ok('an Ace can start one',                E.canToFound(F, 0, 0));
+  var rf = E.doToFound(F, 0, 0);
+  ok('sending a card up flips the one under it', E.isUp(F.cols[0][0]) && F.found[0].length === 1);
+  ok('2 of the same suit goes on the Ace',  E.canToFound(F, 1, 0));
+  ok('2 of another suit does not',          !E.canToFound(F, 2, 0));
+  ok('3 cannot skip the 2',                 !E.canToFound(F, 3, 0));
+  var r2 = E.doToFound(F, 1, 0);
+  ok('3 follows the 2',                     E.canToFound(F, 3, 0));
+  E.undoOp(F, r2);
+  ok('undo puts the card back',             F.cols[1].length === 1 && F.found[0].length === 1);
+  E.doToFound(F, 1, 0);
+  ok('top foundation card can come back down onto a 3', E.canFromFound(F, 0, 3));
+  ok('but not onto a 5',                    !E.canFromFound(F, 0, 4));
+  var rb = E.doFromFound(F, 0, 3);
+  ok('coming down moves it',                F.found[0].length === 1 && F.cols[3].length === 2);
+  E.undoOp(F, rb);
+  ok('and undo sends it back up',           F.found[0].length === 2 && F.cols[3].length === 1);
+  ok('foundation moves appear among legal moves',
+     E.legalMoves(F, true).some(function(m){ return m.found && m.src === 3; }));
+  ok('take-backs only offered when not pruning',
+     !E.legalMoves(F, true).some(function(m){ return m.back; }) && E.legalMoves(F, false).some(function(m){ return m.back; }));
 
-  // a complete run that is buried does NOT clear
-  var buried = [];
-  for (var r2=1;r2<=13;r2++) buried.push(enc(0,r2,true));
-  buried.push(enc(2,5,true));
-  ok('buried complete run does not clear', !E.clearableAt(buried));
-
-  // 13 mixed-suit in sequence does not clear
-  var mix13 = [];
-  for (var r3=1;r3<=13;r3++) mix13.push(enc(r3 % 2, r3, true));
-  ok('13 mixed-suit cards do not clear',   !E.clearableAt(mix13));
+  // a complete run no longer clears by itself
+  var run13 = [];
+  for (var r=1;r<=13;r++) run13.push(enc(0,r,true));
+  var G = {mode:4, deal:1, sets:4, moves:0, found:E.emptyFoundations(4), stock:[], cols:[[enc(1,9,true)],run13,[],[],[]]};
+  E.doMove(G, 0, 0, 2);
+  ok('a full 13-card run stays in its column', G.cols[1].length === 13 && E.foundCount(G) === 0);
 
   // move / undo round trip
   var g = null, mvs = [];
@@ -1767,17 +1894,24 @@ window.FSS_DEV_ADVANCE = function(n){
   if (!st || !currentBuilt) return 'start a winnable deal first';
   var sol = currentBuilt.solution, done = st.moves;
   for (var i=done; i<Math.min(sol.length, done+n); i++){
-    var m = sol[i]; pushHist();
-    if (m.deal) FSS.doDeal(st); else FSS.doMove(st, m.src, m.idx, m.dst);
+    var m = sol[i];
+    if (!FSS.canApply(st, m)){ render(); return 'stopped: the line no longer fits this position (move ' + i + ')'; }
+    pushHist();
+    FSS.applyMove(st, m);
   }
-  render(); return st.moves + ' of ' + sol.length;
+  render();
+  if (!won && FSS.isWon(st)) doWin();
+  return st.moves + ' of ' + sol.length;
 };
 window.FSS_DEMO_WIN = function(){
   if (!st) return 'start a game first';
   for (var c=0;c<st.cols.length;c++) st.cols[c].length = 0;
   st.stock.length = 0; st.found = [];
-  for (var k=0;k<st.sets;k++) st.found.push(C.decks[st.mode][k]);
-  st.cleared = st.sets;
+  for (var k=0;k<st.sets;k++){
+    var pile = [];
+    for (var r=1;r<=13;r++) pile.push(FSS.enc(C.decks[st.mode][k], r, true));
+    st.found.push(pile);
+  }
   render(); doWin(); return 'ok';
 };
 
